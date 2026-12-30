@@ -1,0 +1,80 @@
+// Tests the clipboard code on its own. It replaces the content of the clipboard.
+#include <cstdio>
+
+#include "../runner/clip_native.h"
+
+static int failures = 0;
+#define CHECK(x) \
+  do { if (!(x)) { ++failures; std::printf("FAILED line %d: %s\n", __LINE__, #x); } } while (0)
+
+static clip::Bytes B(const std::string& s) { return clip::Bytes(s.begin(), s.end()); }
+
+int main() {
+  ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  HWND w = ::CreateWindowW(L"STATIC", L"", 0, 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr);
+  clip::Formats f;
+
+  CHECK(clip::Write(w, {{"text", B("Hé\nline")}, {"html", B("<b>H\xC3\xA9</b>")}, {"rtf", B("{\\rtf1 x}")}}));
+  CHECK(clip::Read(w, &f) == clip::ReadResult::kOk);
+  CHECK(f["text"] == B("Hé\r\nline"));
+  CHECK(f["html"] == B("<b>H\xC3\xA9</b>"));
+  CHECK(f["rtf"] == B("{\\rtf1 x}"));
+
+  CHECK(clip::Write(w, {{"files", B("C:\\a b.txt\nC:\\é.txt")}}));
+  CHECK(clip::Read(w, &f) == clip::ReadResult::kOk);
+  CHECK(f.size() == 1 && f["files"] == B("C:\\a b.txt\nC:\\é.txt"));
+
+  clip::Pixels px;
+  px.width = 3;
+  px.height = 2;
+  for (int i = 0; i < 6; ++i) for (int c : {i * 40, 10, 200 - i, 255}) px.bgra.push_back(static_cast<uint8_t>(c));
+  clip::Bytes png;
+  CHECK(clip::EncodePng(px, &png));
+  CHECK(clip::Write(w, {{"png", png}}));
+  CHECK(clip::Read(w, &f) == clip::ReadResult::kOk);
+  CHECK(f["png"] == png);
+  // Without the PNG format, the picture comes from the bitmap.
+  ::OpenClipboard(w);
+  HANDLE dib = ::GetClipboardData(CF_DIB);
+  clip::Bytes copy(::GlobalSize(dib));
+  memcpy(copy.data(), ::GlobalLock(dib), copy.size());
+  ::GlobalUnlock(dib);
+  ::EmptyClipboard();
+  HGLOBAL h = ::GlobalAlloc(GMEM_MOVEABLE, copy.size());
+  memcpy(::GlobalLock(h), copy.data(), copy.size());
+  ::GlobalUnlock(h);
+  ::SetClipboardData(CF_DIB, h);
+  ::CloseClipboard();
+  clip::Pixels back;
+  CHECK(clip::Read(w, &f) == clip::ReadResult::kOk);
+  CHECK(clip::DecodeImage(f["png"], &back));
+  CHECK(back.width == 3 && back.height == 2 && back.bgra == px.bgra);
+  CHECK(!clip::DecodeImage(B("junk"), &back));
+
+  // A password manager's marker keeps the clip out.
+  ::OpenClipboard(w);
+  h = ::GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 4);
+  ::SetClipboardData(::RegisterClipboardFormatW(L"CanIncludeInClipboardHistory"), h);
+  ::CloseClipboard();
+  CHECK(clip::Read(w, &f) == clip::ReadResult::kPrivate);
+  CHECK(f.empty());
+
+  std::string s;
+  CHECK(!clip::FromCfHtml("StartFragment:9\r\nEndFragment:2\r\n<b>", &s));
+  CHECK(!clip::FromCfHtml("junk", &s));
+
+  clip::Bytes sealed, open;
+  CHECK(clip::Protect(B("key"), &sealed));
+  CHECK(sealed != B("key") && clip::Unprotect(sealed, &open) && open == B("key"));
+  CHECK(!clip::Unprotect(B("junk"), &open));
+
+  RECT r;
+  CHECK(clip::CaptureScreen(&r, &png) && clip::DecodeImage(png, &back));
+  CHECK(back.width == r.right - r.left && back.height == r.bottom - r.top);
+
+  CHECK(!clip::Autostart() && clip::SetAutostart(true) && clip::Autostart());
+  CHECK(clip::SetAutostart(false) && !clip::Autostart() && clip::SetAutostart(false));
+
+  std::printf(failures ? "%d failed\n" : "all passed\n", failures);
+  return failures != 0;
+}

@@ -1,0 +1,164 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+
+import '../core/store.dart';
+
+/// The parts that need Windows or Android itself. On other systems, which are only used
+/// for development, the calls do nothing.
+class Native {
+  static const _channel = MethodChannel('copyleaf/native');
+  static bool isWindows = Platform.isWindows;
+  static bool isPhone = Platform.isAndroid;
+  static final bool _supported = Platform.isWindows || Platform.isAndroid;
+
+  static void Function()? onClipboardChanged;
+  static void Function(int id)? onHotkey;
+  static void Function()? onPopupLost;
+  static void Function(bool paused)? onPaused;
+
+  /// Something that another app sent to Copyleaf.
+  static void Function(Map<Object?, Object?> message)? onReceived;
+
+  static void listen() => _channel.setMethodCallHandler((call) async {
+        switch (call.method) {
+          case 'clipboardChanged':
+            onClipboardChanged?.call();
+          case 'hotkey':
+            onHotkey?.call(call.arguments as int);
+          case 'popupLost':
+            onPopupLost?.call();
+          case 'paused':
+            onPaused?.call(call.arguments as bool);
+          case 'received':
+            onReceived?.call(call.arguments as Map<Object?, Object?>);
+        }
+      });
+
+  static Future<T?> _call<T>(String method, [Object? args]) async =>
+      _supported ? _channel.invokeMethod<T>(method, args) : null;
+
+  static Future<Map<Object?, Object?>?> ready() async =>
+      isPhone ? _channel.invokeMethod<Map<Object?, Object?>>('ready') : null;
+
+  static Future<Formats> readClipboard() async {
+    if (_supported) return await _channel.invokeMapMethod<String, Uint8List>('readClipboard') ?? {};
+    final t = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    return t == null || t.isEmpty ? {} : textClip(t);
+  }
+
+  static Future<bool> writeClipboard(Formats f) async {
+    if (_supported) return await _channel.invokeMethod<bool>('writeClipboard', f) ?? false;
+    await Clipboard.setData(ClipboardData(text: utf8.decode(f['text'] ?? const [])));
+    return true;
+  }
+
+  static Future<Uint8List> wrapKey(Uint8List key) async => await _call<Uint8List>('wrapKey', key) ?? key;
+  static Future<Uint8List> unwrapKey(Uint8List key) async => await _call<Uint8List>('unwrapKey', key) ?? key;
+
+  static Future<String> deviceName() async =>
+      (isPhone ? await _call<String>('deviceName') : null) ?? Platform.localHostname;
+
+  static Future<void> speak(String text) => _call('speak', text);
+  static Future<void> stopSpeaking() => _call('stopSpeaking');
+
+  /// Android only.
+  static Future<void> share({String? text, Uint8List? png}) => _call('share', {'text': text, 'png': png});
+
+  /// Plays the first seconds of a sound file. [asset] is one that comes with the app.
+  static Future<void> playSound({String? asset, String? path}) => _call('playSound', {
+        if (asset != null && isWindows)
+          'path': p.join(p.dirname(Platform.resolvedExecutable), 'data', 'flutter_assets', p.joinAll(asset.split('/')))
+        else if (asset != null)
+          'asset': asset
+        else
+          'path': path,
+      });
+
+  /// Lets the person choose a sound file. Null when they cancel.
+  static Future<({String path, String name})?> pickSound() async {
+    final m = _supported ? await _channel.invokeMapMethod<String, String>('pickSound') : null;
+    return m == null ? null : (path: m['path']!, name: m['name']!);
+  }
+
+  // Windows only.
+  static Future<bool> paste() async => await _call<bool>('paste') ?? false;
+  static Future<void> showPopup(int width, int height) => _call('showPopup', {'width': width, 'height': height});
+  static Future<void> closePopup() => _call('closePopup');
+  static Future<void> showMain() => _call('showMain');
+  static Future<Map<String, Object?>?> capture() async =>
+      isWindows ? _channel.invokeMapMethod<String, Object?>('capture') : null;
+  static Future<void> showOverlay(Map<String, Object?> area) =>
+      _call('showOverlay', {for (final k in ['left', 'top', 'width', 'height']) k: area[k]});
+  static Future<String?> recognizeText(Uint8List png) => _call<String>('recognizeText', png);
+  static Future<bool> openFile(String path) async => await _call<bool>('openFile', path) ?? false;
+  static Future<bool> autostart() async => isWindows && (await _call<bool>('autostart') ?? false);
+  static Future<void> setAutostart(bool on) => _call('setAutostart', on);
+  static Future<void> setPaused(bool on) async => isWindows ? _call('setPaused', on) : null;
+  static Future<void> setDark(bool on) async => isWindows ? _call('setDark', on) : null;
+
+  /// Returns the shortcuts that another program already uses.
+  static Future<List<int>> setHotkeys(List<Hotkey> keys) async {
+    if (!isWindows) return [];
+    final failed = await _channel.invokeListMethod<int>('setHotkeys', [
+      for (final k in keys)
+        if (k.enabled) {'id': k.id, 'mods': k.mods, 'key': k.key}
+    ]);
+    return failed ?? [];
+  }
+}
+
+/// A system-wide shortcut. [mods] and [key] are Windows codes.
+class Hotkey {
+  const Hotkey(this.id, this.name, this.mods, this.key, {this.enabled = true});
+  final int id;
+  final String name;
+  final int mods;
+  final int key;
+  final bool enabled;
+
+  static const alt = 1, ctrl = 2, shift = 4, win = 8;
+  static const pasteMenu = 1, actions = 2, screenshot = 3, edit = 4;
+
+  static const defaults = [
+    Hotkey(pasteMenu, 'Open the paste menu', ctrl | shift, 0x56),
+    Hotkey(actions, 'Actions for the latest clip', ctrl | shift, 0x41),
+    Hotkey(screenshot, 'Take a screenshot', 0, 0x2c),
+    Hotkey(edit, 'Edit the latest clip', ctrl | shift, 0x45),
+  ];
+
+  String get label {
+    if (!enabled) return 'Off';
+    final k = switch (key) {
+      0x2c => 'Print Screen',
+      0x20 => 'Space',
+      0x2d => 'Insert',
+      >= 0x70 && <= 0x87 => 'F${key - 0x6f}',
+      _ => String.fromCharCode(key),
+    };
+    return [
+      if (mods & ctrl != 0) 'Ctrl',
+      if (mods & alt != 0) 'Alt',
+      if (mods & shift != 0) 'Shift',
+      if (mods & win != 0) 'Win',
+      k,
+    ].join(' + ');
+  }
+
+  Hotkey change({int? mods, int? key, bool? enabled}) =>
+      Hotkey(id, name, mods ?? this.mods, key ?? this.key, enabled: enabled ?? this.enabled);
+
+  /// The Windows code of a key that can be part of a shortcut.
+  static int? codeFor(LogicalKeyboardKey k) {
+    final label = k.keyLabel.toUpperCase();
+    if (RegExp(r'^[A-Z0-9]$').hasMatch(label)) return label.codeUnitAt(0);
+    final f = RegExp(r'^F(\d+)$').firstMatch(label);
+    if (f != null) return 0x6f + int.parse(f[1]!);
+    if (k == LogicalKeyboardKey.printScreen) return 0x2c;
+    if (k == LogicalKeyboardKey.space) return 0x20;
+    if (k == LogicalKeyboardKey.insert) return 0x2d;
+    return null;
+  }
+}
