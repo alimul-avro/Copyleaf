@@ -7,15 +7,20 @@
 #include <mmsystem.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <thread>
 #include <tuple>
+#include <utility>
+#include <vector>
 
 namespace rec {
 namespace {
 constexpr int kFps = 30;
 constexpr int64_t kSecond = 10000000;
+constexpr size_t kMaxWaiting = 64 << 20;  // Bytes, until the encoder is ready.
 constexpr int kMaxWidth = 4096, kMaxHeight = 2304;  // The H.264 encoder in Windows.
 
 template <typename T>
@@ -23,11 +28,16 @@ class Ptr {
  public:
   Ptr() = default;
   Ptr(const Ptr&) = delete;
+  Ptr(Ptr&& other) noexcept : p_(other.p_) { other.p_ = nullptr; }
   Ptr& operator=(const Ptr&) = delete;
   ~Ptr() { if (p_) p_->Release(); }
   T** out() { return &p_; }
   T* get() const { return p_; }
   T* operator->() const { return p_; }
+  void reset() {
+    if (p_) p_->Release();
+    p_ = nullptr;
+  }
 
  private:
   T* p_ = nullptr;
@@ -134,9 +144,16 @@ bool SetVideo(IMFMediaType* t, const GUID& format, SIZE size) {
          SUCCEEDED(::MFSetAttributeRatio(t, MF_MT_PIXEL_ASPECT_RATIO, 1, 1));
 }
 
-bool OpenWriter(const std::wstring& path, SIZE size, IMFSinkWriter** out,
-                DWORD* stream) {
-  if (FAILED(::MFCreateSinkWriterFromURL(path.c_str(), nullptr, nullptr, out))) {
+// The encoder of the graphics card needs the least memory and processor time.
+bool OpenWriter(const std::wstring& path, SIZE size, bool hardware,
+                IMFSinkWriter** out, DWORD* stream) {
+  Ptr<IMFAttributes> options;
+  if (FAILED(::MFCreateAttributes(options.out(), 2)) ||
+      FAILED(options->SetUINT32(MF_LOW_LATENCY, TRUE)) ||  // Keeps few pictures.
+      FAILED(options->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,
+                                hardware)) ||
+      FAILED(::MFCreateSinkWriterFromURL(path.c_str(), nullptr, options.get(),
+                                         out))) {
     return false;
   }
   IMFSinkWriter* writer = *out;
@@ -157,24 +174,26 @@ bool OpenWriter(const std::wstring& path, SIZE size, IMFSinkWriter** out,
          SUCCEEDED(writer->BeginWriting());
 }
 
-bool WriteFrame(IMFSinkWriter* writer, DWORD stream, const uint8_t* bgra,
-                SIZE size, int64_t time) {
+// One picture for the encoder, or nothing when there is no memory.
+Ptr<IMFSample> MakeSample(const uint8_t* bgra, SIZE size, int64_t time) {
   const DWORD bytes = static_cast<DWORD>(size.cx) * size.cy * 3 / 2;
   Ptr<IMFMediaBuffer> buffer;
   Ptr<IMFSample> sample;
   BYTE* data = nullptr;
   if (FAILED(::MFCreateMemoryBuffer(bytes, buffer.out())) ||
       FAILED(buffer->Lock(&data, nullptr, nullptr))) {
-    return false;
+    return sample;
   }
   ToNv12(bgra, size.cx, size.cy, data);
   buffer->Unlock();
-  return SUCCEEDED(buffer->SetCurrentLength(bytes)) &&
-         SUCCEEDED(::MFCreateSample(sample.out())) &&
-         SUCCEEDED(sample->AddBuffer(buffer.get())) &&
-         SUCCEEDED(sample->SetSampleTime(time)) &&
-         SUCCEEDED(sample->SetSampleDuration(kSecond / kFps)) &&
-         SUCCEEDED(writer->WriteSample(stream, sample.get()));
+  if (FAILED(buffer->SetCurrentLength(bytes)) ||
+      FAILED(::MFCreateSample(sample.out())) ||
+      FAILED(sample->AddBuffer(buffer.get())) ||
+      FAILED(sample->SetSampleTime(time)) ||
+      FAILED(sample->SetSampleDuration(kSecond / kFps))) {
+    sample.reset();
+  }
+  return sample;
 }
 }  // namespace
 
@@ -272,16 +291,66 @@ Outcome Recorder::Record() {
   // Without scaling, an odd last row or column is left out.
   const SIZE part = size.cx + 1 >= full.cx && size.cy + 1 >= full.cy ? size : full;
   Grabber grabber(size);
+  if (!grabber.ready()) return kFailed;
   Ptr<IMFSinkWriter> writer;
   DWORD stream = 0;
-  if (!grabber.ready() || !OpenWriter(path_, size, writer.out(), &stream)) {
-    return kFailed;
-  }
+  bool hardware = true;
+  const auto open = [&] {
+    writer.reset();
+    ::DeleteFileW(path_.c_str());
+    return OpenWriter(path_, size, hardware, writer.out(), &stream);
+  };
+  // A graphics card can take a second to start. The first pictures wait for it here.
+  // Not every PC has an encoder in its graphics card, or one that takes this size.
+  std::atomic<bool> opened{false};
+  bool usable = false;
+  std::thread opener([&] {
+    const bool com = SUCCEEDED(::CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+    usable = open();
+    if (!usable) {
+      hardware = false;
+      usable = open();
+    }
+    if (com) ::CoUninitialize();
+    opened = true;
+  });
+  const size_t bytes = static_cast<size_t>(size.cx) * size.cy * 4;
+  const size_t most = std::max<size_t>(2, kMaxWaiting / (bytes * 3 / 8));
+  std::vector<Ptr<IMFSample>> waiting;
+  int pictures = 0;
+  const auto write_waiting = [&] {
+    if (opener.joinable()) opener.join();
+    for (auto& w : waiting) {
+      if (!usable) break;
+      if (SUCCEEDED(writer->WriteSample(stream, w.get()))) {
+        ++pictures;
+        continue;
+      }
+      // A bad driver shows at the first pictures. The recording goes on without it.
+      // Later, for example on a full disk, the file so far is worth more.
+      if (!hardware || pictures > 2 * kFps) {
+        usable = false;
+        break;
+      }
+      hardware = false;
+      usable = open() && SUCCEEDED(w->SetSampleTime(0)) &&
+               SUCCEEDED(writer->WriteSample(stream, w.get()));
+    }
+    waiting.clear();
+    return usable;
+  };
+  // False when the file can't take any more.
+  const auto add = [&](const uint8_t* bgra, int64_t time) {
+    if (!opened && waiting.size() >= most) return true;
+    Ptr<IMFSample> sample = MakeSample(bgra, size, time);
+    if (!sample.get()) return false;
+    waiting.push_back(std::move(sample));
+    return !opened || write_waiting();
+  };
   bool any = false, broken = false;
   int64_t start = Now(), next = start, written = -kSecond;
   int64_t frame = kSecond / kFps;
   std::vector<uint8_t> last;
-  const size_t bytes = static_cast<size_t>(size.cx) * size.cy * 4;
   while (!stop_) {
     if (follow_ && !::IsWindow(follow_)) break;
     if (paused_) {
@@ -302,7 +371,7 @@ Outcome Recorder::Record() {
       // A picture that is still the same needs no work. Players hold the last one.
       if (time - written >= kSecond / 2 || last.size() != bytes ||
           std::memcmp(last.data(), grabber.bits(), bytes) != 0) {
-        if (!WriteFrame(writer.get(), stream, grabber.bits(), size, time)) {
+        if (!add(grabber.bits(), time)) {
           broken = true;
           break;
         }
@@ -311,7 +380,7 @@ Outcome Recorder::Record() {
       }
       time_ = time + kSecond / kFps;
     } else if (time > 3 * kSecond) {
-      return kFailed;
+      break;
     }
     // A slow PC gets fewer pictures a second, down to 8, so that at least a third of the
     // time stays free for other programs.
@@ -328,9 +397,10 @@ Outcome Recorder::Record() {
   }
   if (any && !broken && time_ - kSecond / kFps > written) {
     // So that the video is as long as the recording.
-    WriteFrame(writer.get(), stream, last.data(), size, time_ - kSecond / kFps);
+    broken = !add(last.data(), time_ - kSecond / kFps);
   }
-  if (!any || FAILED(writer->Finalize())) return kFailed;
+  if (!write_waiting() && !broken) broken = true;
+  if (!any || !writer.get() || FAILED(writer->Finalize())) return kFailed;
   return broken ? kCutShort : kSaved;
 }
 
