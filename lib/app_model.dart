@@ -130,8 +130,8 @@ class AppModel extends ChangeNotifier {
     Native.onUpdateFailed = _updateFailed;
     await Native.setPaused(paused);
     busyHotkeys = await Native.setHotkeys(hotkeys);
-    final first = await Native.ready();
-    if (first != null) _received(first);
+    await Native.ready();
+    await _readAuto();
     try {
       await lan.open(await store.secret('lan'));
       if (findable) await lan.setFindable(true);
@@ -366,8 +366,48 @@ class AppModel extends ChangeNotifier {
     return text == null || text.isEmpty ? f : textClip(text);
   }
 
+  /// Android only: what the phone saves without a tap.
+  bool autoCopy = false, autoShots = false;
+  Future<void> _readAuto() async {
+    if (!Native.isPhone) return;
+    final (copy, shots) = await (Native.copyWatch(), Native.screenshots()).wait;
+    if (copy == autoCopy && shots == autoShots) return;
+    autoCopy = copy;
+    autoShots = shots;
+    notifyListeners();
+  }
+
+  Future<void> setAutoCopy(bool on) async {
+    await Native.setCopyWatch(on);
+    if (on) return; // Known when the person comes back from Android's settings.
+    autoCopy = false;
+    notifyListeners();
+  }
+
+  Future<void> setAutoShots(bool on) async {
+    autoShots = await Native.setScreenshots(on);
+    if (on && !autoShots) say('Allow Copyleaf to see your photos, and try again');
+    notifyListeners();
+  }
+
   Future<void> _received(Map<Object?, Object?> m) async {
     try {
+      if (m['copied'] case final Map<Object?, Object?> f) {
+        final formats = applyFormatting(f.cast<String, Uint8List>(), formatting);
+        await store.add(formats);
+        unawaited(playCopySound());
+        return _scheduleSync(Duration.zero);
+      }
+      if (m.containsKey('screenshot')) {
+        if (m['screenshot'] case final Uint8List png) {
+          await store.add({'png': png});
+          await Native.writeClipboard({'png': png});
+          unawaited(playCopySound());
+          say('Screenshot saved');
+          _scheduleSync(Duration.zero);
+        }
+        return;
+      }
       if (m['text'] case final String s when s.trim().isNotEmpty) {
         await store.add(textClip(s));
         unawaited(playCopySound());
@@ -1039,6 +1079,7 @@ class AppModel extends ChangeNotifier {
   void onResume() {
     if (Native.isPhone) {
       lan.resume();
+      unawaited(_readAuto().catchError((Object _) {}));
       unawaited(_updateRound());
     }
     _scheduleSync(Duration.zero);

@@ -19,6 +19,21 @@ class MainActivity : FlutterActivity() {
         if (savedInstanceState == null) Bridge.get(this).receive(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        Bridge.get(this).inFront = true
+    }
+
+    override fun onPause() {
+        Bridge.get(this).inFront = false
+        super.onPause()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, results)
+        if (requestCode == Bridge.ASK_PICTURES) Bridge.get(this).picturesAnswered()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         Bridge.get(this).receive(intent)

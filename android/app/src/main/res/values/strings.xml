@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="copy_watch">Saves what you copy in other apps to Copyleaf. It notices when you choose Copy, and then reads the clipboard. It can\'t read your screen or what you type, and nothing is sent anywhere except to devices and storage that you connected.</string>
+</resources>

@@ -28,6 +28,9 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.speech.tts.TextToSpeech
 import androidx.core.content.FileProvider
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
@@ -57,7 +60,10 @@ class Bridge private constructor(private val context: Context) {
     private var speech: TextToSpeech? = null
 
     /** What another app sent before the Dart side was ready to take it. */
-    private var pending: Map<String, Any>? = null
+    private val pending = ArrayDeque<Pair<Map<String, Any>, () -> Unit>>()
+
+    /** Whether the window is in front, where the clipboard can be read directly. */
+    var inFront = false
     private var dartReady = false
 
     init {
@@ -139,7 +145,26 @@ class Bridge private constructor(private val context: Context) {
             MainActivity.ACTION_SAVE -> mapOf("save" to true)
             else -> return
         }
-        if (dartReady) channel.invokeMethod("received", resolve(message)) else pending = message
+        deliver(message) {}
+    }
+
+    /** Hands something to the Dart side, now or when it is ready. [done] is called when it is saved. */
+    fun deliver(message: Map<String, Any>, done: () -> Unit) {
+        if (!dartReady) {
+            pending += message to done
+            return
+        }
+        // Pictures are slow to read.
+        Thread {
+            val content = resolve(message)
+            handler.post {
+                channel.invokeMethod("received", content, object : MethodChannel.Result {
+                    override fun success(result: Any?) = done()
+                    override fun error(code: String, message: String?, details: Any?) = done()
+                    override fun notImplemented() = done()
+                })
+            }
+        }.start()
     }
 
     private fun stream(intent: Intent): Uri? =
@@ -158,6 +183,11 @@ class Bridge private constructor(private val context: Context) {
         // Another app must not trick this one into sharing its own files.
         if (uri.scheme != "content" || uri.authority == "${context.packageName}.files") return null
         return try {
+            // Most screenshots are PNG files already.
+            if (context.contentResolver.getType(uri) == "image/png") {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes != null && bytes.size < 12_000_000) return bytes
+            }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
             if (bounds.outWidth <= 0) return null
@@ -177,8 +207,9 @@ class Bridge private constructor(private val context: Context) {
         when (call.method) {
             "ready" -> {
                 dartReady = true
-                result.success(pending?.let { resolve(it) })
-                pending = null
+                result.success(null)
+                while (pending.isNotEmpty()) pending.removeFirst().let { (message, done) -> deliver(message, done) }
+                Screenshots.watch(context)
             }
             "readClipboard" -> result.success(readClipboard())
             "writeClipboard" -> result.success(writeClipboard(call.arguments()!!))
@@ -238,6 +269,27 @@ class Bridge private constructor(private val context: Context) {
             "unmetered" -> result.success(
                 !context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
             )
+            "recognizeText" -> recognize(call.arguments()!!, result)
+            "copyWatch" -> result.success(CopyWatch.on(context))
+            "setCopyWatch" -> {
+                if (call.arguments as Boolean) {
+                    window().startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                } else {
+                    CopyWatch.stop()
+                }
+                result.success(null)
+            }
+            "screenshots" -> result.success(Screenshots.on(context))
+            "setScreenshots" -> {
+                if (call.arguments as Boolean && !Screenshots.allowed(context)) {
+                    asking?.success(false)
+                    asking = result
+                    window().requestPermissions(arrayOf(Screenshots.permission), ASK_PICTURES)
+                } else {
+                    Screenshots.set(context, call.arguments as Boolean)
+                    result.success(Screenshots.on(context))
+                }
+            }
             "batterySaved" -> result.success(batterySaved())
             "askBattery" -> {
                 askBattery()
@@ -250,7 +302,7 @@ class Bridge private constructor(private val context: Context) {
 
     private val clipboard get() = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 
-    private fun readClipboard(): Map<String, ByteArray> {
+    fun readClipboard(): Map<String, ByteArray> {
         val out = HashMap<String, ByteArray>()
         val clip = clipboard.primaryClip ?: return out
         if (clip.itemCount == 0) return out
@@ -280,6 +332,7 @@ class Bridge private constructor(private val context: Context) {
             else -> return false
         }
         clipboard.setPrimaryClip(clip)
+        CopyWatch.ownCopy()
         return true
     }
 
@@ -356,6 +409,30 @@ class Bridge private constructor(private val context: Context) {
         p.prepareAsync()
     }
 
+    private var asking: MethodChannel.Result? = null
+
+    fun picturesAnswered() {
+        val result = asking ?: return
+        asking = null
+        if (Screenshots.allowed(context)) Screenshots.set(context, true)
+        result.success(Screenshots.on(context))
+    }
+
+    private fun recognize(png: ByteArray, result: MethodChannel.Result) {
+        val bitmap = BitmapFactory.decodeByteArray(png, 0, png.size)
+            ?: return result.error("ocr", "The text in this picture can't be read.", null)
+        val reader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        reader.process(InputImage.fromBitmap(bitmap, 0)).addOnSuccessListener { found ->
+            if (found.text.isBlank()) {
+                result.error("ocr", "There is no readable text in this picture.", null)
+            } else {
+                result.success(found.text)
+            }
+        }.addOnFailureListener {
+            result.error("ocr", "The text in this picture can't be read.", null)
+        }.addOnCompleteListener { reader.close() }
+    }
+
     private var saving: MethodChannel.Result? = null
     private var toSave: ByteArray? = null
 
@@ -429,6 +506,7 @@ class Bridge private constructor(private val context: Context) {
     companion object {
         const val PICK_SOUND = 41
         const val SAVE_FILE = 43
+        const val ASK_PICTURES = 44
         const val ASK_NOTIFICATIONS = 42
         private const val SOUND_LIMIT = 4000L
         private const val MAX_SOUND = 5 * 1024 * 1024

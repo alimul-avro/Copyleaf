@@ -33,7 +33,7 @@ class Native {
   static void Function(Map<Object?, Object?> result)? onRecorded;
 
   /// Something that another app sent to Copyleaf.
-  static void Function(Map<Object?, Object?> message)? onReceived;
+  static Future<void> Function(Map<Object?, Object?> message)? onReceived;
 
   static void listen() => _channel.setMethodCallHandler((call) async {
         switch (call.method) {
@@ -54,15 +54,15 @@ class Native {
           case 'recorded':
             onRecorded?.call(call.arguments as Map<Object?, Object?>);
           case 'received':
-            onReceived?.call(call.arguments as Map<Object?, Object?>);
+            await onReceived?.call(call.arguments as Map<Object?, Object?>);
         }
       });
 
   static Future<T?> _call<T>(String method, [Object? args]) async =>
       supported ? _channel.invokeMethod<T>(method, args) : null;
 
-  static Future<Map<Object?, Object?>?> ready() async =>
-      isPhone ? _channel.invokeMethod<Map<Object?, Object?>>('ready') : null;
+  /// Tells Android that this side can take what other apps sent.
+  static Future<void> ready() async => isPhone ? _channel.invokeMethod<void>('ready') : null;
 
   static Future<Formats> readClipboard() async {
     if (supported) return await _channel.invokeMapMethod<String, Uint8List>('readClipboard') ?? {};
@@ -108,6 +108,15 @@ class Native {
   /// Null stops it.
   static Future<void> keepRunning(String? text) async => isPhone ? _call('keepRunning', text) : null;
   static Future<void> askNotifications() async => isPhone ? _call('askNotifications') : null;
+
+  /// Android only. Whether Copyleaf notices what is copied in other apps. The person turns it on
+  /// in Android's accessibility settings, which `setCopyWatch(true)` opens.
+  static Future<bool> copyWatch() async => isPhone && (await _call<bool>('copyWatch') ?? false);
+  static Future<void> setCopyWatch(bool on) => _call('setCopyWatch', on);
+
+  /// Android only. Whether new screenshots are saved. Returns false when the person refuses.
+  static Future<bool> screenshots() async => isPhone && (await _call<bool>('screenshots') ?? false);
+  static Future<bool> setScreenshots(bool on) async => await _call<bool>('setScreenshots', on) ?? false;
 
   /// Whether Android may stop the app to save battery.
   static Future<bool> batterySaved() async => isPhone && (await _call<bool>('batterySaved') ?? false);

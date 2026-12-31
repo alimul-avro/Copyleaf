@@ -69,3 +69,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Reads the text in pictures, on the phone and without a connection.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+}

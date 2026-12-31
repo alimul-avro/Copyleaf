@@ -103,11 +103,8 @@ List<ClipAction> actionsFor(BuildContext context, AppModel model, Clip clip, For
     if (!popup) {
       add('Picture', 'Draw and crop…', Icons.draw_outlined, () async => openEditor(context, model, clip));
     }
-    if (Native.isWindows) {
-      add('Picture', 'Extract text', Icons.document_scanner_outlined, () async {
-        final s = await Native.recognizeText(png);
-        if (s != null) await model.addResult(textClip(s));
-      });
+    if (Native.isWindows || Native.isPhone) {
+      add('Picture', 'Extract text', Icons.document_scanner_outlined, () => model.extractText(png));
     }
     for (final a in imageActions) {
       add('Picture', a.name, Icons.auto_fix_high, () async => model.addResult({'png': await a.apply(png)}));

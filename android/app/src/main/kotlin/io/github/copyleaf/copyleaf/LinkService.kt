@@ -55,6 +55,7 @@ class LinkService : Service() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
             if (settings(context).getBoolean(KEEP, false)) start(context, null)
+            Screenshots.watch(context.applicationContext)
         }
     }
 

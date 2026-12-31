@@ -127,6 +127,8 @@ const settingTips = {
   'Edit the latest clip': 'Opens the clip you copied last, so you can change its text or draw on its picture.',
   'Start with Windows': 'Copyleaf opens by itself when you turn on the PC and waits near the clock, so nothing you copy is missed.',
   'Update automatically': 'New versions add features and fix problems. Copyleaf installs them by itself while you aren\'t using it. Your clips and settings stay.',
+  'Save my screenshots': 'Take a screenshot as usual. It appears in Copyleaf and on your connected PCs, ready to paste. Open it and choose Extract text to copy its words. Copyleaf uses only pictures from your screenshots folder.',
+  'Save what I copy in other apps': 'Android hides the clipboard from apps in the background. With this on, Copyleaf notices that you chose Copy and saves it at once, as on a PC. Turn it off at any time.',
   'Quick tile': 'Swipe down from the top of the screen, choose the pencil to edit the tiles, and drag Copyleaf in. Then one tap saves what you copied.',
   'Share menu': 'In another app, choose Share and then Copyleaf. The text or picture is saved here.',
   'Let devices find this PC': 'Your phone and other PCs on the same network can see this PC by its name. Nobody connects until you choose Allow here.',
@@ -285,6 +287,27 @@ class _SettingsPageState extends State<SettingsPage> {
                         })),
               ]),
             const _UpdateSection(),
+            if (Native.isPhone)
+              _Section('Save by itself', [
+                _Row('Save my screenshots', 'New screenshots go into Copyleaf and onto the clipboard.',
+                    Switch(value: m.autoShots, onChanged: (v) => attempt(context, () => m.setAutoShots(v)))),
+                _Row(
+                    'Save what I copy in other apps',
+                    m.autoCopy ? 'On. Some apps may not tell Copyleaf about a copy.' : 'Without a tap on Save.',
+                    Switch(
+                        value: m.autoCopy,
+                        onChanged: (v) async {
+                          if (v &&
+                              !await confirm(
+                                  context,
+                                  'Save what you copy by itself?',
+                                  "Android opens its accessibility settings. Choose Copyleaf there and turn it on.\n\nAndroid warns that this gives full control. Copyleaf only notices that you chose Copy, and then reads the clipboard. It can't read your screen. Passwords that you copy are left out only when the app marks them as private.\n\nIf the switch is grey, open Copyleaf's App info, choose the three dots, and then Allow restricted settings.",
+                                  'Open settings')) {
+                            return;
+                          }
+                          if (context.mounted) await attempt(context, () => m.setAutoCopy(v));
+                        })),
+              ]),
             if (Native.isPhone)
               const _Section('Save faster', [
                 _Row('Quick tile', 'Add the Copyleaf tile to your quick settings, then save from any app with one tap.', SizedBox(),

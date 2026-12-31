@@ -276,7 +276,7 @@ class _HomeState extends State<Home> {
         empty: _empty(v, m));
     final body = switch (_place) {
       _Place.clips => pane(const HistoryView(), header: Column(children: [
-            _SaveBanner(onSave: () => attempt(context, m.saveFromPhone)),
+            if (!m.autoCopy) _SaveBanner(onSave: () => attempt(context, m.saveFromPhone)),
             if (!m.lan.devices.any((d) => d.isHub)) const _NearbyBanner(),
           ])),
       _Place.pinned => pane(const PinnedView()),
