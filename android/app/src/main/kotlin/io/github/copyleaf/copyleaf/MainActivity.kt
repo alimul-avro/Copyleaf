@@ -32,6 +32,7 @@ class MainActivity : FlutterActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, results)
         if (requestCode == Bridge.ASK_PICTURES) Bridge.get(this).picturesAnswered()
+        if (requestCode == Bridge.ASK_NOTIFICATIONS) LinkService.show(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -51,11 +52,6 @@ class MainActivity : FlutterActivity() {
         if (requestCode == Bridge.SAVE_FILE) return Bridge.get(this).placePicked(resultCode, data)
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == Bridge.ASK_NOTIFICATIONS) LinkService.show(this)
     }
 
     companion object {
