@@ -69,6 +69,7 @@ class DesktopChannel {
   HHOOK cbt_hook_ = nullptr;
   UINT taskbar_created_;
   DWORD own_sequence_ = 0;
+  int clipboard_waits_ = 0;
   std::vector<int> hotkeys_;
   Shape shape_ = Shape::kMain;
   WINDOWPLACEMENT placement_ = {};

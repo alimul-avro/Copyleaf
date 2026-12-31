@@ -187,6 +187,16 @@ bool ShowInFolder(const std::wstring& path) {
   ::ILFree(id);
   return ok;
 }
+// Many programs hand over the content only when it is read. When such a program is busy,
+// reading would keep the clipboard shut for up to 30 seconds, and its own copy fails.
+bool OwnerAnswers(HWND self) {
+  HWND owner = ::GetClipboardOwner();
+  DWORD_PTR r;
+  return !owner || owner == self ||
+         ::SendMessageTimeoutW(owner, WM_NULL, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 20, &r) ||
+         ::GetLastError() != ERROR_TIMEOUT;
+}
+
 }  // namespace
 
 HWND DesktopChannel::last_target_ = nullptr;
@@ -289,11 +299,16 @@ std::optional<LRESULT> DesktopChannel::HandleMessage(UINT message,
   switch (message) {
     case WM_CLIPBOARDUPDATE:
       // Programs write several formats one after another. Wait until they finish.
+      clipboard_waits_ = 0;
       ::SetTimer(window_, kClipboardTimer, 60, nullptr);
       return 0;
     case WM_TIMER:
       if (wparam == kClipboardTimer) {
         ::KillTimer(window_, kClipboardTimer);
+        if (!OwnerAnswers(window_)) {
+          ::SetTimer(window_, kClipboardTimer, ++clipboard_waits_ < 20 ? 60 : 500, nullptr);
+          return 0;
+        }
         if (!paused_ && ::GetClipboardSequenceNumber() != own_sequence_) {
           Send("clipboardChanged");
         }
@@ -569,6 +584,8 @@ void DesktopChannel::Handle(const flutter::MethodCall<Value>& call,
     auto raw = std::make_shared<clip::Pixels>();
     const clip::ReadResult r = clip::Read(window_, &f, raw.get());
     if (r == clip::ReadResult::kBusy) {
+      // Another program holds it. The copy isn't lost: look again for up to 30 seconds.
+      if (++clipboard_waits_ < 80) ::SetTimer(window_, kClipboardTimer, 400, nullptr);
       return result->Error("busy", "The clipboard is in use.");
     }
     if (!raw->bgra.empty()) return AnswerPng(raw, std::move(result), true);
