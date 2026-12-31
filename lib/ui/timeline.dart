@@ -27,6 +27,10 @@ class ClipPicture extends ImageProvider<ClipPicture> {
 
   static Future<void> _line = Future.value();
 
+  /// Each test has its own clock, so the line of the test before would never move.
+  @visibleForTesting
+  static void startOver() => _line = Future.value();
+
   @override
   ImageStreamCompleter loadImage(ClipPicture key, ImageDecoderCallback decode) =>
       OneFrameImageStreamCompleter(_load(decode));
