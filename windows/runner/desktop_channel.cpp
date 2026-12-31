@@ -425,6 +425,7 @@ void DesktopChannel::Reshape(Shape shape, const RECT& r) {
     placement_.length = sizeof(placement_);
     ::GetWindowPlacement(window_, &placement_);
     was_visible_ = ::IsWindowVisible(window_) && !::IsIconic(window_);
+    above_ = ::GetForegroundWindow();
     style_ = ::GetWindowLongPtrW(window_, GWL_STYLE);
     ex_style_ = ::GetWindowLongPtrW(window_, GWL_EXSTYLE);
   }
@@ -495,6 +496,12 @@ void DesktopChannel::Restore(bool show) {
     ::ShowWindow(window_, command == SW_SHOWMAXIMIZED ? SW_SHOWMAXIMIZED
                  : show                               ? SW_SHOW
                                                       : SW_SHOWNOACTIVATE);
+  }
+  // Back to its place behind the window that the person works in.
+  if (!show && was_visible_ && above_ != window_ && ::IsWindow(above_) &&
+      !(::GetWindowLongPtrW(above_, GWL_EXSTYLE) & WS_EX_TOPMOST)) {
+    ::SetWindowPos(window_, above_, 0, 0, 0, 0,
+                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
   }
 }
 

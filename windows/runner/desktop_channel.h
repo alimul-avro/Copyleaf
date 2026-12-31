@@ -76,6 +76,7 @@ class DesktopChannel {
   LONG_PTR style_ = 0;
   LONG_PTR ex_style_ = 0;
   bool was_visible_ = false;
+  HWND above_ = nullptr;  // The window in front before the popup.
   bool paused_ = false;
   bool quitting_ = false;
   rec::Recorder recorder_;
