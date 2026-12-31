@@ -31,13 +31,17 @@ You copy a second thing and the first one is gone. Copyleaf keeps a history of w
 | Screen recording to MP4 video, without sound | Yes | |
 | Save any clip as a file | Yes | Yes |
 | Updates by itself | Yes | Yes, after you allow it once |
-| Text recognition in pictures | Yes | |
+| Copy text from anywhere on the screen, offline | Yes | |
 
 ### Paste without leaving your app
 
 Press **Ctrl + Shift + V**, type to search or press a number, and the clip is pasted. Hold Shift to paste plain text.
 
 ![The paste menu in the light and dark themes](docs/images/paste-menu.webp)
+
+### Copy text that you can't select
+
+Press **Alt + Shift + T** and drag over text in a picture, a video or a window. Copyleaf reads it on your PC, without limits or internet, in the languages that Windows can recognize.
 
 ### Capture the screen
 

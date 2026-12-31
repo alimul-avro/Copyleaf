@@ -229,6 +229,9 @@ class _SettingsPageState extends State<SettingsPage> {
                       onChanged: (v) => v == null ? attempt(context, m.chooseOwnSound) : m.copySound = v,
                     ),
                   ])),
+              if (!Native.isPhone)
+                _Row('Show notifications', 'A bubble near the clock when something is copied.',
+                    Switch(value: m.bubbles, onChanged: (v) => m.bubbles = v)),
               _Row(
                   'Clear history',
                   'Deletes every clip that is not pinned or in a folder.',
@@ -245,8 +248,6 @@ class _SettingsPageState extends State<SettingsPage> {
               _Section('Screenshots and recordings', [
                 _Row('After a screenshot', 'Applies to all three kinds.',
                     _choice(m.afterShot, {for (final a in AfterShot.values) a: a.label}, (v) => m.afterShot = v)),
-                _Row('Show notifications', 'A bubble near the clock when something is copied.',
-                    Switch(value: m.bubbles, onChanged: (v) => m.bubbles = v)),
                 _Row('Folder for screenshots', m.shotFolder,
                     OutlinedButton(onPressed: () => attempt(context, m.chooseShotFolder), child: const Text('Change'))),
                 _Row('Folder for recordings', m.recordingFolder,
