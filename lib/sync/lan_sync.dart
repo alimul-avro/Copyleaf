@@ -570,7 +570,10 @@ class LanSync {
         for (final t in targets) {
           for (final p in _searchPorts) {
             try {
-              sock.send(ascii.encode('copyleaf1 $what'), InternetAddress(t), p);
+              // Windows sends nothing, and says 0, while the message before is still on its way.
+              for (var n = 0; n < 20 && sock.send(ascii.encode('copyleaf1 $what'), InternetAddress(t), p) == 0; n++) {
+                await Future<void>.delayed(const Duration(milliseconds: 5));
+              }
             } on SocketException {
               // This network allows no broadcast.
             }

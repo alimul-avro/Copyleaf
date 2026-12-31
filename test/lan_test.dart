@@ -267,6 +267,22 @@ void main() {
     await until(() => phone.clips.length == 2, 25);
   });
 
+  test('a search reaches every PC, also right after another message', () async {
+    final ports = [pc.port, await freePort()];
+    final laptop = Box('Laptop', false, ports[1], ports), mobile = Box('Mobile', true, ports[0], ports);
+    await laptop.open();
+    await mobile.open();
+    await pc.lan.setFindable(true);
+    await laptop.lan.setFindable(true);
+    for (var i = 0; i < 6; i++) {
+      expect((await mobile.lan.nearby()).map((p) => p.name).toSet(), {'PC', 'Laptop'});
+    }
+    for (final b in [laptop, mobile]) {
+      b.lan.close();
+      b.store.close();
+    }
+  });
+
   test('two PCs and a phone: allowed once, connected directly, and one PC can be off', () async {
     final ports = [pc.port, await freePort()];
     final laptop = Box('Laptop', false, ports[1], ports);
