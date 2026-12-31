@@ -1,4 +1,7 @@
 
+import 'dart:ui' show ImmutableBuffer, TargetImageSize;
+
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Clip, View;
 import 'package:flutter/widgets.dart' as w show Clip;
@@ -9,66 +12,68 @@ import '../core/text_actions.dart';
 import 'common.dart';
 import 'theme.dart';
 
-/// Loads the picture of a clip, and keeps it while the widget is on screen.
-class ClipImage extends StatefulWidget {
-  const ClipImage(this.clip, {super.key, this.width, this.height, this.fit = BoxFit.cover});
+/// The picture of a clip, decoded at the size it is shown. Only the small result stays in
+/// memory, so a list with many large screenshots scrolls well on a slow computer.
+class ClipPicture extends ImageProvider<ClipPicture> {
+  const ClipPicture(this.store, this.clip, this.width);
+  final Store store;
   final Clip clip;
-  final double? width, height;
-  final BoxFit fit;
+
+  /// In pixels of the screen.
+  final int width;
+
   @override
-  State<ClipImage> createState() => _ClipImageState();
+  Future<ClipPicture> obtainKey(ImageConfiguration c) => SynchronousFuture(this);
+
+  static Future<void> _line = Future.value();
+
+  @override
+  ImageStreamCompleter loadImage(ClipPicture key, ImageDecoderCallback decode) =>
+      OneFrameImageStreamCompleter(_load(decode));
+
+  Future<ImageInfo> _load(ImageDecoderCallback decode) {
+    // One after another. Many large pictures at once would fill the memory.
+    final mine = _line.then((_) async {
+      final png = (await store.formats(clip.id))['png'];
+      if (png == null) throw StateError('no picture');
+      final codec = await decode(await ImmutableBuffer.fromUint8List(png),
+          getTargetSize: (w, h) => w <= width ? const TargetImageSize() : TargetImageSize(width: width));
+      final frame = await codec.getNextFrame();
+      codec.dispose();
+      return ImageInfo(image: frame.image);
+    });
+    _line = mine.then((_) {}, onError: (Object _) {});
+    return mine;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ClipPicture && other.clip.id == clip.id && other.clip.hash == clip.hash && other.width == width;
+  @override
+  int get hashCode => Object.hash(clip.id, clip.hash, width);
 }
 
-class _ClipImageState extends State<ClipImage> {
-  Uint8List? _png;
-  String? _loaded;
+class ClipImage extends StatelessWidget {
+  const ClipImage(this.clip, {super.key, required this.width, required this.height});
+  final Clip clip;
+  final double width, height;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _load();
-  }
-
-  @override
-  void didUpdateWidget(ClipImage old) {
-    super.didUpdateWidget(old);
-    _load();
-  }
-
-  Future<void> _load() async {
-    final want = widget.clip.hash;
-    if (_loaded == want) return;
-    _loaded = want;
-    try {
-      final f = await AppScope.read(context).store.formats(widget.clip.id);
-      if (mounted && _loaded == want) setState(() => _png = f['png']);
-    } on Exception {
-      // The clip was deleted or locked meanwhile. The list updates by itself.
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final png = _png;
-    final small = widget.width;
-    return Container(
-      width: widget.width,
-      height: widget.height,
-      clipBehavior: w.Clip.antiAlias,
-      decoration: BoxDecoration(
-          color: Leaf.of(context).panel,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Leaf.of(context).line)),
-      child: png == null
-          ? null
-          : Image.memory(png,
-              fit: widget.fit,
-              gaplessPlayback: true,
-              cacheWidth: small == null ? null : (small * MediaQuery.devicePixelRatioOf(context)).round(),
-              semanticLabel: widget.clip.preview,
-              errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined)),
-    );
-  }
+  Widget build(BuildContext context) => Container(
+        width: width,
+        height: height,
+        clipBehavior: w.Clip.antiAlias,
+        decoration: BoxDecoration(
+            color: Leaf.of(context).panel,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: Leaf.of(context).line)),
+        child: Image(
+            image: ClipPicture(AppScope.read(context).store, clip, (width * MediaQuery.devicePixelRatioOf(context)).round()),
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            semanticLabel: clip.preview,
+            errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined)),
+      );
 }
 
 /// One clip on the line, with the device it came from.

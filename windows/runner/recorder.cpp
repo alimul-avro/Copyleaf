@@ -278,7 +278,10 @@ Outcome Recorder::Record() {
     return kFailed;
   }
   bool any = false, broken = false;
-  int64_t start = Now(), next = start;
+  int64_t start = Now(), next = start, written = -kSecond;
+  int64_t frame = kSecond / kFps;
+  std::vector<uint8_t> last;
+  const size_t bytes = static_cast<size_t>(size.cx) * size.cy * 4;
   while (!stop_) {
     if (follow_ && !::IsWindow(follow_)) break;
     if (paused_) {
@@ -288,7 +291,7 @@ Outcome Recorder::Record() {
       next = Now();
       continue;
     }
-    const int64_t time = Now() - start;
+    const int64_t began = Now(), time = began - start;
     // A minimized window or a locked screen can't be copied. The last picture stays.
     if (!follow_ || !::IsIconic(follow_)) {
       RECT from = area_;
@@ -296,21 +299,36 @@ Outcome Recorder::Record() {
       any = grabber.Grab(from, part) || any;
     }
     if (any) {
-      if (!WriteFrame(writer.get(), stream, grabber.bits(), size, time)) {
-        broken = true;
-        break;
+      // A picture that is still the same needs no work. Players hold the last one.
+      if (time - written >= kSecond / 2 || last.size() != bytes ||
+          std::memcmp(last.data(), grabber.bits(), bytes) != 0) {
+        if (!WriteFrame(writer.get(), stream, grabber.bits(), size, time)) {
+          broken = true;
+          break;
+        }
+        written = time;
+        last.assign(grabber.bits(), grabber.bits() + bytes);
       }
       time_ = time + kSecond / kFps;
     } else if (time > 3 * kSecond) {
       return kFailed;
     }
-    next += kSecond / kFps;
+    // A slow PC gets fewer pictures a second, down to 8, so that at least a third of the
+    // time stays free for other programs.
+    const int64_t work = Now() - began;
+    frame += (std::clamp<int64_t>(work * 3 / 2, kSecond / kFps, kSecond / 8) - frame) / 8;
+    next += frame;
     const int64_t wait = next - Now();
     if (wait > 0) {
       ::Sleep(static_cast<DWORD>(wait / 10000));
     } else {
-      next = Now();  // Too slow for the full rate. The times of the frames stay right.
+      next = Now();
+      ::Sleep(1);
     }
+  }
+  if (any && !broken && time_ - kSecond / kFps > written) {
+    // So that the video is as long as the recording.
+    WriteFrame(writer.get(), stream, last.data(), size, time_ - kSecond / kFps);
   }
   if (!any || FAILED(writer->Finalize())) return kFailed;
   return broken ? kCutShort : kSaved;

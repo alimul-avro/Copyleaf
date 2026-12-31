@@ -46,7 +46,7 @@ target_link_libraries(${BINARY_NAME} PRIVATE
 
 # Text recognition uses C++/WinRT, which needs exceptions. The standard settings turn
 # them off, so it is a library of its own.
-add_library(copyleaf_ocr STATIC "ocr.cpp")
+add_library(copyleaf_ocr STATIC "ocr.cpp" "worker.cpp")
 target_compile_features(copyleaf_ocr PRIVATE cxx_std_17)
 target_compile_options(copyleaf_ocr PRIVATE /EHsc /W3)
 target_compile_definitions(copyleaf_ocr PRIVATE NOMINMAX UNICODE _UNICODE)

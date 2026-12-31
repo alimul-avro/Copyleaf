@@ -1,4 +1,5 @@
 // Tests the clipboard code on its own. It replaces the content of the clipboard.
+#include <algorithm>
 #include <cstdio>
 
 #include "../runner/clip_native.h"
@@ -69,14 +70,19 @@ int main() {
   CHECK(!clip::Unprotect(B("junk"), &open));
 
   RECT r;
-  CHECK(clip::CaptureScreen(&r, &png) && clip::DecodeImage(png, &back));
+  CHECK(clip::CaptureScreen(&r, &px) && clip::EncodePng(px, &png) && clip::DecodeImage(png, &back));
   CHECK(back.width == r.right - r.left && back.height == r.bottom - r.top);
+  CHECK(clip::DecodeImage(clip::ToBmp(px), &back) && back.bgra == px.bgra);
+  const clip::Pixels part = clip::Crop(px, {10, 20, 40, 60});
+  CHECK(part.width == 30 && part.height == 40);
+  CHECK(std::equal(part.bgra.begin(), part.bgra.begin() + 120, px.bgra.begin() + (20 * px.width + 10) * 4));
+  CHECK(clip::Crop(px, {-5, -5, 10, 10}).width == 10 && clip::Crop(px, {-9, -9, -1, -1}).bgra.empty());
 
   HWND shown = ::CreateWindowW(L"STATIC", L"", WS_POPUP | WS_VISIBLE, 40, 50, 300, 200, nullptr, nullptr, nullptr, nullptr);
-  CHECK(clip::CaptureWindow(shown, &png) && clip::DecodeImage(png, &back));
+  CHECK(clip::CaptureWindow(shown, &back));
   CHECK(back.width == 300 && back.height == 200);
   ::DestroyWindow(shown);
-  CHECK(!clip::CaptureWindow(nullptr, &png));
+  CHECK(!clip::CaptureWindow(nullptr, &back));
 
   CHECK(!clip::Autostart() && clip::SetAutostart(true) && clip::Autostart());
   CHECK(clip::SetAutostart(false) && !clip::Autostart() && clip::SetAutostart(false));

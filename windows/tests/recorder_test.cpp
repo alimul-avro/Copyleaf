@@ -18,6 +18,7 @@ static void Pump(DWORD ms) {
     MSG m;
     while (::PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) ::DispatchMessageW(&m);
     ::Sleep(5);
+    if (HWND w = ::FindWindowW(L"CopyleafColors", nullptr)) ::InvalidateRect(w, nullptr, FALSE);
   }
 }
 
@@ -26,11 +27,14 @@ static LRESULT CALLBACK Colors(HWND w, UINT m, WPARAM a, LPARAM b) {
   if (m != WM_PAINT) return ::DefWindowProcW(w, m, a, b);
   PAINTSTRUCT p;
   HDC dc = ::BeginPaint(w, &p);
-  RECT all, corner = {0, 0, 200, 100};
+  static int step = 0;
+  step = (step + 5) % 100;
+  RECT all, corner = {0, 0, 200, 100}, moving = {300 + step, 300, 340 + step, 340};
   ::GetClientRect(w, &all);
   HBRUSH blue = ::CreateSolidBrush(RGB(0, 0, 255)), red = ::CreateSolidBrush(RGB(255, 0, 0));
   ::FillRect(dc, &all, blue);
   ::FillRect(dc, &corner, red);
+  ::FillRect(dc, &moving, red);
   ::DeleteObject(blue);
   ::DeleteObject(red);
   ::EndPaint(w, &p);
@@ -77,7 +81,7 @@ static void ReadBack(const wchar_t* path, UINT32 w, UINT32 h) {
     if (flags & MF_SOURCE_READERF_ENDOFSTREAM) break;
   }
   std::printf("%d frames, %.2f s\n", frames, last / 1e7);
-  CHECK(frames > 25);
+  CHECK(frames > 25);  // The window changes all the time.
   CHECK(last > 13000000 && last < 21000000);  // The pause isn't in it.
   got->Release();
   want->Release();

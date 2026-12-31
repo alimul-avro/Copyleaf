@@ -329,7 +329,8 @@ void main() {
     final m = await start(t, phone: false, clips: false);
     final pic = img.encodePng(img.Image(width: 1920, height: 1200));
     final calls = fakeWindows({
-      'capture': {'png': pic, 'left': 0, 'top': 0, 'width': 1920, 'height': 1200},
+      'shotPng': pic,
+      'capture': {'bmp': pic, 'left': 0, 'top': 0, 'width': 1920, 'height': 1200},
       'recognizeText': 'Room 204',
     });
     Iterable<MethodCall> bubbles() => calls.where((c) => c.method == 'notify');
@@ -341,7 +342,7 @@ void main() {
     }
 
     await mark();
-    final area = calls.singleWhere((c) => c.method == 'recognizeText').arguments as Map;
+    final area = calls.singleWhere((c) => c.method == 'shotPng').arguments as Map;
     expect(area['width'], closeTo(200 * t.view.devicePixelRatio, 45));
     expect(m.store.list(const HistoryView()).single.preview, 'Room 204');
     expect((calls.lastWhere((c) => c.method == 'writeClipboard').arguments as Map)['text'], utf8.encode('Room 204'));

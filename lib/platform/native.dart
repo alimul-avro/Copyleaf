@@ -131,9 +131,20 @@ class Native {
   static Future<void> showPopup(int width, int height) => _call('showPopup', {'width': width, 'height': height});
   static Future<void> closePopup() => _call('closePopup');
   static Future<void> showMain() => _call('showMain');
-  /// A picture of all screens. With [overlay], this window hides until [showOverlay] or [closePopup].
+  /// A picture of all screens, as `png`. With [overlay], it is a `bmp` that is ready sooner, and
+  /// this window hides until [showOverlay] or [closePopup].
   static Future<Map<String, Object?>?> capture({bool overlay = true}) async =>
       isWindows ? _channel.invokeMapMethod<String, Object?>('capture', overlay) : null;
+
+  /// The picture that the overlay shows, or an area of it in pixels. Ask before [closePopup].
+  static Future<Uint8List?> shotPng([Rect? area]) => _call<Uint8List>('shotPng', {
+        if (area != null) ...{
+          'left': area.left.round(),
+          'top': area.top.round(),
+          'width': area.width.round(),
+          'height': area.height.round(),
+        },
+      });
 
   /// Hides this window and brings back the one that was in front before it.
   static Future<void> stepAside() => _call('stepAside');
@@ -158,16 +169,7 @@ class Native {
   static Future<Uint8List?> captureWindow() async => isWindows ? _channel.invokeMethod<Uint8List>('captureWindow') : null;
   static Future<void> showOverlay(Map<String, Object?> area) =>
       _call('showOverlay', {for (final k in ['left', 'top', 'width', 'height']) k: area[k]});
-  /// Reads the text in a picture, or in an area of it in pixels.
-  static Future<String?> recognizeText(Uint8List png, [Rect? area]) => _call<String>('recognizeText', {
-        'png': png,
-        if (area != null) ...{
-          'left': area.left.round(),
-          'top': area.top.round(),
-          'width': area.width.round(),
-          'height': area.height.round(),
-        },
-      });
+  static Future<String?> recognizeText(Uint8List png) => _call<String>('recognizeText', png);
 
   /// A bubble near the clock. Choosing it shows [path] in its folder, or opens Copyleaf.
   static Future<void> notify(String title, String text, {String path = ''}) =>

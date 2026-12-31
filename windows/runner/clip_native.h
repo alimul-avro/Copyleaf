@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Plain Win32 code with no Flutter in it, so it can be tested on its own.
@@ -22,7 +23,14 @@ std::string Narrow(const std::wstring& s);
 enum class ReadResult { kOk, kEmpty, kPrivate, kBusy };
 
 // kPrivate: the app that copied, such as a password manager, asked not to be recorded.
-ReadResult Read(HWND owner, Formats* out);
+// With `raw`, a bitmap is left there without making a PNG file of it, which is slow.
+struct Pixels;
+ReadResult Read(HWND owner, Formats* out, Pixels* raw = nullptr);
+
+// Writing takes two steps, because the first is slow for pictures and can run on any thread.
+using Prepared = std::vector<std::pair<UINT, Bytes>>;
+Prepared Prepare(const Formats& formats);
+bool Put(HWND owner, const Prepared& data);
 bool Write(HWND owner, const Formats& formats);
 
 std::string ToCfHtml(const std::string& fragment);
@@ -37,9 +45,13 @@ struct Pixels {
 bool EncodePng(const Pixels& pixels, Bytes* png);
 bool DecodeImage(const Bytes& data, Pixels* out);
 // The whole desktop across all monitors. `area` is its position.
-bool CaptureScreen(RECT* area, Bytes* png);
+bool CaptureScreen(RECT* area, Pixels* out);
 // What the screen shows inside the frame of `window`, without its shadow.
-bool CaptureWindow(HWND window, Bytes* png);
+bool CaptureWindow(HWND window, Pixels* out);
+// The part of a picture inside `area`.
+Pixels Crop(const Pixels& from, RECT area);
+// Much faster than PNG, for a picture that is only shown.
+Bytes ToBmp(const Pixels& pixels);
 
 // Encrypts for the signed-in Windows user.
 bool Protect(const Bytes& in, Bytes* out);

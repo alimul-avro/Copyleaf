@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "bubble.h"
+#include "clip_native.h"
 #include "recorder.h"
 
 // Connects the app to Windows: clipboard, shortcuts, tray icon and the three shapes of
@@ -78,6 +79,7 @@ class DesktopChannel {
   bool quitting_ = false;
   rec::Recorder recorder_;
   rec::Controls controls_;
+  std::shared_ptr<clip::Pixels> shot_;  // What the overlay shows.
   Bubble bubble_;
   std::wstring notified_;  // The file that the last bubble was about.
   bool dark_ = false;

@@ -163,4 +163,31 @@ void main() {
       }, reason: a.name);
     }
   });
+
+  test('Older clips load in the background, without undoing what happens meanwhile', () async {
+    final dir = Directory.systemTemp.createTempSync('many'), path = '${dir.path}/clips.db', key = randomBytes(32);
+    var s = await Store.open(path, key, deviceName: 'PC', isPhone: false);
+    for (var i = 0; i < 420; i++) {
+      await s.add(textClip('clip $i'));
+    }
+    s.close();
+    s = await Store.open(path, key, deviceName: 'PC', isPhone: false);
+    expect(s.list(const HistoryView()), hasLength(300));
+    expect(s.list(const HistoryView()).first.preview, 'clip 419');
+    // The same text as an old clip that isn't loaded yet moves that one up.
+    await s.add(textClip('clip 3'));
+    s.delete([s.list(const HistoryView())[1].id]);
+    await s.loaded;
+    final all = s.list(const HistoryView());
+    expect(all, hasLength(419));
+    expect(all.first.preview, 'clip 3');
+    expect(s.list(const HistoryView(), query: 'clip 41').map((c) => c.preview), [
+      for (var i = 418; i >= 0; i--)
+        if ('$i'.contains('41')) 'clip $i'
+    ]);
+    s.clearHistory();
+    expect(s.list(const HistoryView()), isEmpty);
+    s.close();
+    dir.deleteSync(recursive: true);
+  });
 }

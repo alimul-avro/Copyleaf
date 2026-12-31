@@ -15,6 +15,7 @@
 #include "ocr.h"
 #include "resource.h"
 #include "updater.h"
+#include "worker.h"
 
 namespace {
 constexpr UINT kTrayMessage = WM_APP + 1;
@@ -160,6 +161,22 @@ std::string KnownFolder(REFKNOWNFOLDERID id) {
   }
   ::CoTaskMemFree(path);
   return out;
+}
+
+// Makes a PNG file on another thread and answers with it.
+void AnswerPng(std::shared_ptr<clip::Pixels> pixels,
+               std::unique_ptr<flutter::MethodResult<EncodableValue>> result,
+               bool in_map) {
+  std::shared_ptr<flutter::MethodResult<EncodableValue>> answer = std::move(result);
+  auto png = std::make_shared<clip::Bytes>();
+  auto ok = std::make_shared<bool>(false);
+  RunLater([pixels, png, ok] { *ok = clip::EncodePng(*pixels, png.get()); },
+           [answer, png, ok, in_map] {
+             if (!*ok) return answer->Error("capture", "This picture can't be saved.");
+             EncodableValue v(std::move(*png));
+             if (in_map) v = EncodableValue(EncodableMap{{EncodableValue("png"), v}});
+             answer->Success(v);
+           });
 }
 
 // Opens the folder of a file with the file selected.
@@ -446,6 +463,7 @@ void DesktopChannel::ShowOverlay(const RECT& area) {
 void DesktopChannel::Restore(bool show) {
   if (shape_ == Shape::kMain) return;
   shape_ = Shape::kMain;
+  shot_.reset();
   if (!show) YieldFocus();
   ::KillTimer(window_, kUncloakTimer);
   ::ShowWindow(window_, SW_HIDE);
@@ -548,22 +566,31 @@ void DesktopChannel::Handle(const flutter::MethodCall<Value>& call,
 
   if (name == "readClipboard") {
     clip::Formats f;
-    const clip::ReadResult r = clip::Read(window_, &f);
+    auto raw = std::make_shared<clip::Pixels>();
+    const clip::ReadResult r = clip::Read(window_, &f, raw.get());
     if (r == clip::ReadResult::kBusy) {
       return result->Error("busy", "The clipboard is in use.");
     }
+    if (!raw->bgra.empty()) return AnswerPng(raw, std::move(result), true);
     EncodableMap out;
     for (auto& [key, data] : f) out[Value(key)] = Value(std::move(data));
     return result->Success(Value(out));
   }
   if (name == "writeClipboard" && map) {
-    clip::Formats f;
+    auto f = std::make_shared<clip::Formats>();
     for (const auto& [key, data] : *map) {
-      f[std::get<std::string>(key)] = std::get<std::vector<uint8_t>>(data);
+      (*f)[std::get<std::string>(key)] = std::get<std::vector<uint8_t>>(data);
     }
-    const bool ok = clip::Write(window_, f);
-    own_sequence_ = ::GetClipboardSequenceNumber();
-    return result->Success(Value(ok));
+    auto put = [this](const clip::Prepared& p, Result& answer) {
+      const bool ok = clip::Put(window_, p);
+      own_sequence_ = ::GetClipboardSequenceNumber();
+      answer.Success(Value(ok));
+    };
+    if (!f->count("png")) return put(clip::Prepare(*f), *result);
+    std::shared_ptr<Result> answer = std::move(result);
+    auto ready = std::make_shared<clip::Prepared>();
+    return RunLater([f, ready] { *ready = clip::Prepare(*f); },
+                    [put, ready, answer] { put(*ready, *answer); });
   }
   if (name == "paste") {
     HWND target = PasteTarget();
@@ -603,19 +630,30 @@ void DesktopChannel::Handle(const flutter::MethodCall<Value>& call,
       ::Sleep(60);  // Let the screen repaint what was behind the window.
     }
     RECT area;
-    clip::Bytes png;
-    const bool ok = clip::CaptureScreen(&area, &png);
-    if (!ok) {
+    auto shot = std::make_shared<clip::Pixels>();
+    if (!clip::CaptureScreen(&area, shot.get())) {
       if (visible) SetDwm(window_, kCloak, FALSE);
       return result->Error("capture", "The screen can't be captured.");
     }
+    if (!overlay) return AnswerPng(shot, std::move(result), true);
+    shot_ = shot;
     return result->Success(Value(EncodableMap{
-        {Value("png"), Value(std::move(png))},
+        {Value("bmp"), Value(clip::ToBmp(*shot))},
         {Value("left"), Value(static_cast<int>(area.left))},
         {Value("top"), Value(static_cast<int>(area.top))},
         {Value("width"), Value(static_cast<int>(area.right - area.left))},
         {Value("height"), Value(static_cast<int>(area.bottom - area.top))},
     }));
+  }
+  if (name == "shotPng" && map) {
+    if (!shot_) return result->Error("capture", "There is no screenshot.");
+    RECT part;
+    part.left = Arg<int>(*map, "left", 0);
+    part.top = Arg<int>(*map, "top", 0);
+    part.right = part.left + Arg<int>(*map, "width", shot_->width);
+    part.bottom = part.top + Arg<int>(*map, "height", shot_->height);
+    return AnswerPng(std::make_shared<clip::Pixels>(clip::Crop(*shot_, part)),
+                     std::move(result), false);
   }
   if (name == "stepAside") {
     StepAside();
@@ -660,12 +698,12 @@ void DesktopChannel::Handle(const flutter::MethodCall<Value>& call,
     return result->Success(Value(ShowInFolder(clip::Widen(*text))));
   }
   if (name == "captureWindow") {
-    clip::Bytes png;
+    auto shot = std::make_shared<clip::Pixels>();
     HWND front = ::GetForegroundWindow();
-    if (!front || !clip::CaptureWindow(front, &png)) {
+    if (!front || !clip::CaptureWindow(front, shot.get())) {
       return result->Error("capture", "This window can't be captured.");
     }
-    return result->Success(Value(std::move(png)));
+    return AnswerPng(shot, std::move(result), false);
   }
   if (name == "showOverlay" && map) {
     RECT r;
@@ -690,15 +728,10 @@ void DesktopChannel::Handle(const flutter::MethodCall<Value>& call,
                  clip::Widen(Arg<std::string>(*map, "text", "")), dark_);
     return result->Success();
   }
-  if (name == "recognizeText" && map) {
+  if (name == "recognizeText" && bytes) {
     // Runs on a worker thread and answers on this one.
     std::shared_ptr<Result> shared = std::move(result);
-    RECT area;
-    area.left = Arg<int>(*map, "left", 0);
-    area.top = Arg<int>(*map, "top", 0);
-    area.right = area.left + Arg<int>(*map, "width", 0);
-    area.bottom = area.top + Arg<int>(*map, "height", 0);
-    ocr::Recognize(Arg<std::vector<uint8_t>>(*map, "png", {}), area, [shared](bool ok, const std::string& s) {
+    ocr::Recognize(*bytes, [shared](bool ok, const std::string& s) {
       if (ok) {
         shared->Success(Value(s));
       } else {

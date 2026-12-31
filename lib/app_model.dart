@@ -590,7 +590,7 @@ class AppModel extends ChangeNotifier {
     try {
       final shot = await Native.capture();
       if (shot == null) return;
-      screenshot = shot['png'] as Uint8List;
+      screenshot = shot.remove('bmp') as Uint8List;
       _shotArea = shot;
       overlayFor = use;
       surface = Surface.capture;
@@ -626,9 +626,9 @@ class AppModel extends ChangeNotifier {
   /// Lets the person mark an area, and copies the text in it.
   Future<void> extractFromScreen() async => surface == Surface.main ? _showOverlay(OverlayUse.text) : null;
 
-  Future<void> extractText(Uint8List png, [Rect? area]) async {
+  Future<void> extractText(Uint8List png) async {
     try {
-      final text = await Native.recognizeText(png, area);
+      final text = await Native.recognizeText(png);
       if (text == null) return;
       final f = textClip(text);
       await store.add(f);

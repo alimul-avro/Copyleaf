@@ -1,8 +1,6 @@
-import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
-import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart' hide Clip, View;
 
 import '../app_model.dart';
@@ -232,36 +230,28 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
   Rect? get _rect => _from == null || _to == null ? null : Rect.fromPoints(_from!, _to!);
 
   Future<void> _finish(Rect? area, String then) async {
-    final model = AppScope.read(context), png = model.screenshot;
-    if (png == null || _done) return;
+    final model = AppScope.read(context);
+    if (model.screenshot == null || _done) return;
     _done = true;
     final ratio = MediaQuery.devicePixelRatioOf(context);
     final r = area == null ? null : Rect.fromLTRB(area.left * ratio, area.top * ratio, area.right * ratio, area.bottom * ratio);
-    if (then == 'text') {
-      await model.closePopup();
-      return model.extractText(png, r);
-    }
     if (then == 'record') {
       await model.closePopup();
       return model.record(r == null ? CaptureArea.screen : CaptureArea.area, area: r);
     }
-    await model.closePopup();
     try {
-      final out = r == null ? png : await _cut(png, r.left.round(), r.top.round(), r.width.round(), r.height.round());
-      final clip = await model.finishShot(out, keep: then == 'edit', toFile: then == 'file');
+      final (png, _) = await (Native.shotPng(r), model.closePopup()).wait;
+      if (png == null) return;
+      if (then == 'text') return await model.extractText(png);
+      final clip = await model.finishShot(png, keep: then == 'edit', toFile: then == 'file');
       if (then == 'edit' && clip != null) {
         await Native.showMain();
         model.editRequests.add(clip);
       }
-    } on Exception catch (e) {
-      model.say('$e');
+    } on Exception {
+      model.say("The screenshot can't be saved");
     }
   }
-
-  static Future<Uint8List> _cut(Uint8List png, int x, int y, int w, int h) => Isolate.run(() {
-        final i = img.decodePng(png)!;
-        return img.encodePng(img.copyCrop(i, x: x, y: y, width: math.max(1, w), height: math.max(1, h)), level: 3);
-      });
 
   void _nudge(double x, double y) {
     if (_to == null) return;

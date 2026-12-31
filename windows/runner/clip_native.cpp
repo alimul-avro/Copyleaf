@@ -112,11 +112,11 @@ bool Wic(IWICImagingFactory** f) {
 
 // Reads the bitmap from the clipboard through a device-independent copy, so every
 // colour depth works.
-bool ReadBitmap(Bytes* png) {
+bool ReadBitmap(Pixels* out) {
   HBITMAP bmp = static_cast<HBITMAP>(::GetClipboardData(CF_BITMAP));
   BITMAP info;
   if (!bmp || !::GetObjectW(bmp, sizeof(info), &info)) return false;
-  Pixels px;
+  Pixels& px = *out;
   px.width = info.bmWidth;
   px.height = info.bmHeight < 0 ? -info.bmHeight : info.bmHeight;
   if (px.width <= 0 || px.height <= 0 ||
@@ -138,13 +138,18 @@ bool ReadBitmap(Bytes* png) {
   if (lines == 0) return false;
   // Most programs leave the alpha byte empty. Treat the picture as opaque.
   for (size_t i = 3; i < px.bgra.size(); i += 4) px.bgra[i] = 255;
-  return EncodePng(px, png);
+  return true;
 }
 
-bool WriteImage(const Bytes& png) {
+Bytes TextBytes(const void* p, size_t n) {
+  const auto* b = static_cast<const uint8_t*>(p);
+  return Bytes(b, b + n);
+}
+
+void PrepareImage(const Bytes& png, Prepared* out) {
   Pixels px;
-  if (!DecodeImage(png, &px)) return false;
-  bool ok = PutBytes(PngFormat(), png.data(), png.size());
+  if (!DecodeImage(png, &px)) return;
+  out->emplace_back(PngFormat(), png);
   // Older programs only know bitmaps, which have no transparency: put it on white.
   BITMAPINFOHEADER h = {};
   h.biSize = sizeof(h);
@@ -168,17 +173,17 @@ bool WriteImage(const Bytes& png) {
       }
     }
   }
-  return PutBytes(CF_DIB, dib.data(), dib.size()) || ok;
+  out->emplace_back(CF_DIB, std::move(dib));
 }
 
-bool WriteFiles(const std::string& list) {
+void PrepareFiles(const std::string& list, Prepared* out) {
   std::wstring paths;
   for (wchar_t c : Widen(list)) {
     if (c == L'\r') continue;
     paths.push_back(c == L'\n' ? L'\0' : c);
   }
   while (!paths.empty() && paths.back() == L'\0') paths.pop_back();
-  if (paths.empty()) return false;
+  if (paths.empty()) return;
   paths.append(2, L'\0');
   DROPFILES d = {};
   d.pFiles = sizeof(d);
@@ -187,7 +192,7 @@ bool WriteFiles(const std::string& list) {
   std::memcpy(b.data(), &d, sizeof(d));
   std::memcpy(b.data() + sizeof(d), paths.data(),
               paths.size() * sizeof(wchar_t));
-  return PutBytes(CF_HDROP, b.data(), b.size());
+  out->emplace_back(CF_HDROP, std::move(b));
 }
 
 }  // namespace
@@ -245,7 +250,9 @@ bool FromCfHtml(const std::string& data, std::string* fragment) {
   return true;
 }
 
-ReadResult Read(HWND owner, Formats* out) {
+ReadResult Read(HWND owner, Formats* out, Pixels* raw) {
+  Pixels own;
+  bool bitmap = false;
   if (!OpenPatiently(owner)) return ReadResult::kBusy;
   out->clear();
   if (IsPrivate()) {
@@ -289,21 +296,22 @@ ReadResult Read(HWND owner, Formats* out) {
           GetBytes(PngFormat(), &b) && b.size() > 8 &&
           std::memcmp(b.data(), "\x89PNG", 4) == 0) {
         (*out)["png"] = b;
-      } else if (::IsClipboardFormatAvailable(CF_BITMAP) && ReadBitmap(&b)) {
-        (*out)["png"] = b;
+      } else if (::IsClipboardFormatAvailable(CF_BITMAP)) {
+        bitmap = ReadBitmap(raw ? raw : &own);
       }
       // A browser copies a picture together with an <img> tag that points to the web.
-      if (out->count("png")) out->erase("html");
+      if (out->count("png") || bitmap) out->erase("html");
     }
   }
+  // Other programs can use the clipboard again before the slow part.
   ::CloseClipboard();
+  if (bitmap && raw) return ReadResult::kOk;
+  if (bitmap && EncodePng(own, &b)) (*out)["png"] = b;
   return out->empty() ? ReadResult::kEmpty : ReadResult::kOk;
 }
 
-bool Write(HWND owner, const Formats& formats) {
-  if (!OpenPatiently(owner)) return false;
-  ::EmptyClipboard();
-  bool ok = false;
+Prepared Prepare(const Formats& formats) {
+  Prepared out;
   for (const auto& [name, data] : formats) {
     if (name == "text") {
       // Windows programs expect CRLF line ends.
@@ -312,34 +320,67 @@ bool Write(HWND owner, const Formats& formats) {
         if (c == L'\n' && (w.empty() || w.back() != L'\r')) w += L'\r';
         w += c;
       }
-      ok |= PutBytes(CF_UNICODETEXT, w.c_str(), (w.size() + 1) * sizeof(wchar_t));
+      out.emplace_back(CF_UNICODETEXT,
+                       TextBytes(w.c_str(), (w.size() + 1) * sizeof(wchar_t)));
     } else if (name == "html") {
       const std::string h = ToCfHtml(Text(data));
-      ok |= PutBytes(HtmlFormat(), h.c_str(), h.size() + 1);
+      out.emplace_back(HtmlFormat(), TextBytes(h.c_str(), h.size() + 1));
     } else if (name == "rtf") {
       const std::string r = Text(data);
-      ok |= PutBytes(RtfFormat(), r.c_str(), r.size() + 1);
+      out.emplace_back(RtfFormat(), TextBytes(r.c_str(), r.size() + 1));
     } else if (name == "png") {
-      ok |= WriteImage(data);
+      PrepareImage(data, &out);
     } else if (name == "files") {
-      ok |= WriteFiles(Text(data));
+      PrepareFiles(Text(data), &out);
     }
+  }
+  return out;
+}
+
+bool Put(HWND owner, const Prepared& data) {
+  if (data.empty() || !OpenPatiently(owner)) return false;
+  ::EmptyClipboard();
+  bool ok = false;
+  for (const auto& [format, bytes] : data) {
+    ok |= PutBytes(format, bytes.data(), bytes.size());
   }
   ::CloseClipboard();
   return ok;
 }
+
+bool Write(HWND owner, const Formats& formats) {
+  return Put(owner, Prepare(formats));
+}
+
+namespace {
+// Trying every filter on every line, the default, takes several times longer and hardly
+// makes screenshots smaller.
+bool FastFilter(IPropertyBag2* options) {
+  PROPBAG2 name = {};
+  wchar_t key[] = L"FilterOption";
+  name.pstrName = key;
+  VARIANT value;
+  ::VariantInit(&value);
+  value.vt = VT_UI1;
+  value.bVal = WICPngFilterSub;
+  options->Write(1, &name, &value);  // Without it, the picture is only slower to make.
+  return true;
+}
+}  // namespace
 
 bool EncodePng(const Pixels& px, Bytes* png) {
   Com<IWICImagingFactory> wic;
   Com<IStream> stream;
   Com<IWICBitmapEncoder> enc;
   Com<IWICBitmapFrameEncode> frame;
+  Com<IPropertyBag2> options;
   WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
   if (!Wic(&wic) || FAILED(::CreateStreamOnHGlobal(nullptr, TRUE, &stream)) ||
       FAILED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &enc)) ||
       FAILED(enc->Initialize(stream.get(), WICBitmapEncoderNoCache)) ||
-      FAILED(enc->CreateNewFrame(&frame, nullptr)) ||
-      FAILED(frame->Initialize(nullptr)) ||
+      FAILED(enc->CreateNewFrame(&frame, &options)) ||
+      !FastFilter(options.get()) ||
+      FAILED(frame->Initialize(options.get())) ||
       FAILED(frame->SetSize(px.width, px.height)) ||
       FAILED(frame->SetPixelFormat(&format)) ||
       !::IsEqualGUID(format, GUID_WICPixelFormat32bppBGRA) ||
@@ -400,8 +441,8 @@ RECT VirtualScreen() {
   return r;
 }
 
-bool CaptureArea(const RECT& area, Bytes* png) {
-  Pixels px;
+bool CaptureArea(const RECT& area, Pixels* out) {
+  Pixels& px = *out;
   px.width = area.right - area.left;
   px.height = area.bottom - area.top;
   if (px.width <= 0 || px.height <= 0) return false;
@@ -431,16 +472,52 @@ bool CaptureArea(const RECT& area, Bytes* png) {
   ::ReleaseDC(nullptr, screen);
   if (!ok) return false;
   for (size_t i = 3; i < px.bgra.size(); i += 4) px.bgra[i] = 255;
-  return EncodePng(px, png);
+  return true;
 }
 }  // namespace
 
-bool CaptureScreen(RECT* area, Bytes* png) {
+bool CaptureScreen(RECT* area, Pixels* out) {
   *area = VirtualScreen();
-  return CaptureArea(*area, png);
+  return CaptureArea(*area, out);
 }
 
-bool CaptureWindow(HWND window, Bytes* png) {
+Pixels Crop(const Pixels& from, RECT area) {
+  Pixels out;
+  const RECT all = {0, 0, from.width, from.height};
+  if (!::IntersectRect(&area, &area, &all)) return out;
+  out.width = area.right - area.left;
+  out.height = area.bottom - area.top;
+  const size_t row = static_cast<size_t>(out.width) * 4;
+  out.bgra.resize(row * out.height);
+  for (int y = 0; y < out.height; ++y) {
+    std::memcpy(&out.bgra[y * row],
+                &from.bgra[(static_cast<size_t>(area.top + y) * from.width + area.left) * 4],
+                row);
+  }
+  return out;
+}
+
+Bytes ToBmp(const Pixels& px) {
+  BITMAPFILEHEADER file = {};
+  BITMAPINFOHEADER info = {};
+  info.biSize = sizeof(info);
+  info.biWidth = px.width;
+  info.biHeight = -px.height;
+  info.biPlanes = 1;
+  info.biBitCount = 32;
+  info.biCompression = BI_RGB;
+  info.biSizeImage = static_cast<DWORD>(px.bgra.size());
+  file.bfType = 0x4d42;  // BM
+  file.bfOffBits = sizeof(file) + sizeof(info);
+  file.bfSize = file.bfOffBits + info.biSizeImage;
+  Bytes out(file.bfSize);
+  std::memcpy(out.data(), &file, sizeof(file));
+  std::memcpy(out.data() + sizeof(file), &info, sizeof(info));
+  std::memcpy(out.data() + file.bfOffBits, px.bgra.data(), px.bgra.size());
+  return out;
+}
+
+bool CaptureWindow(HWND window, Pixels* out) {
   window = ::GetAncestor(window, GA_ROOT);
   if (!window || ::IsIconic(window)) return false;
   // GetWindowRect would include the invisible edges for resizing.
@@ -452,7 +529,7 @@ bool CaptureWindow(HWND window, Bytes* png) {
   }
   const RECT screen = VirtualScreen();
   RECT area;
-  return ::IntersectRect(&area, &frame, &screen) && CaptureArea(area, png);
+  return ::IntersectRect(&area, &frame, &screen) && CaptureArea(area, out);
 }
 
 namespace {

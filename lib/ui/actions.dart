@@ -395,7 +395,12 @@ class _ClipDetailState extends State<ClipDetail> {
       if (f?['png'] != null)
         ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 260),
-          child: Image.memory(f!['png']!, fit: BoxFit.contain, semanticLabel: clip.preview, gaplessPlayback: true,
+          child: Image(
+              image: ResizeImage(MemoryImage(f!['png']!),
+                  width: (640 * MediaQuery.devicePixelRatioOf(context)).round(),
+                  height: (260 * MediaQuery.devicePixelRatioOf(context)).round(),
+                  policy: ResizeImagePolicy.fit),
+              fit: BoxFit.contain, semanticLabel: clip.preview, gaplessPlayback: true,
               errorBuilder: (_, _, _) => const Text("This picture can't be shown.")),
         )
       else

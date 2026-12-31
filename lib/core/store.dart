@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as hashes;
@@ -126,6 +127,13 @@ class Store {
   int historyLimit = 1000;
 
   final Map<String, Clip> _clips = {};
+
+  /// Clips that changed while the older ones were still loading.
+  final Set<String> _touched = {};
+  bool _closed = false;
+
+  /// Completes when the older clips are in the list too.
+  late final Future<void> loaded;
   final Map<String, Folder> _folders = {};
   final Map<String, Uint8List> _unlocked = {};
   final _changes = StreamController<void>.broadcast();
@@ -155,6 +163,7 @@ class Store {
         size INTEGER NOT NULL DEFAULT 0, on_phone INTEGER NOT NULL DEFAULT 0,
         hash TEXT NOT NULL DEFAULT '', head BLOB, body BLOB);
       CREATE INDEX IF NOT EXISTS clips_folder ON clips(folder);
+      CREATE INDEX IF NOT EXISTS clips_hash ON clips(hash);
     ''');
     final check = db.select("SELECT value FROM info WHERE name='check'");
     if (check.isEmpty) {
@@ -169,11 +178,12 @@ class Store {
     }
     final s = Store._(db, key, deviceName, isPhone);
     await s._loadFolders();
-    await s._loadClips();
+    await s._loadFirst();
     return s;
   }
 
   void close() {
+    _closed = true;
     _changes.close();
     _db.close();
   }
@@ -207,24 +217,63 @@ class Store {
     }
   }
 
+  static const _firstClips = 300, _batch = 1000;
+
+  /// The newest clips at once, so that the app is ready soon, and the others away from the
+  /// UI thread.
+  Future<void> _loadFirst() async {
+    final ids = [
+      for (final r in _db.select('SELECT id FROM clips WHERE deleted=0 ORDER BY pinned DESC,pos DESC')) r['id'] as String
+    ];
+    for (final r in _rows(ids.take(_firstClips))) {
+      await _indexClip(r);
+    }
+    loaded = ids.length > _firstClips ? _loadRest(ids.sublist(_firstClips)) : Future.value();
+  }
+
+  ResultSet _rows(Iterable<String> ids) => _db.select(
+      'SELECT $_headColumns FROM clips WHERE deleted=0 AND id IN (SELECT value FROM json_each(?))', [jsonEncode(ids.toList())]);
+
+  Future<void> _loadRest(List<String> ids) async {
+    for (var i = 0; i < ids.length && !_closed; i += _batch) {
+      final work = [
+        for (final r in _rows(ids.skip(i).take(_batch)))
+          if (_keyOrNull(r['folder'] as String?) case final key?) (key, {...r})
+      ];
+      final done = await Isolate.run(() async => [for (final (key, r) in work) await _read(key, r)]);
+      if (_closed) return;
+      for (final c in done) {
+        if (c != null && !_touched.contains(c.id) && _keyOrNull(c.folder) != null) _clips[c.id] = c;
+      }
+      _notify();
+    }
+    _touched.clear();
+  }
+
   static const _headColumns = 'id,folder,kind,pinned,created,pos,size,on_phone,hash,head';
 
   Future<void> _indexClip(Row r) async {
     final id = r['id'] as String;
-    final folder = r['folder'] as String?;
-    final key = _keyOrNull(folder);
-    if (key == null) {
+    final key = _keyOrNull(r['folder'] as String?);
+    final c = key == null ? null : await _read(key, r);
+    if (c == null) {
       _clips.remove(id);
-      return;
+    } else {
+      _clips[id] = c;
     }
+  }
+
+  /// Null when the row can't be decrypted.
+  static Future<Clip?> _read(Uint8List key, Map<String, dynamic> r) async {
+    final id = r['id'] as String;
     try {
       final head = jsonDecode(utf8.decode(await unseal(key, 'head/$id', r['head'] as Uint8List))) as Map;
       final search = head['search'] as String;
       final flat = search.length > 600 ? search.substring(0, 600) : search;
-      _clips[id] = Clip(
+      return Clip(
         id: id,
         kind: ClipKind.values[r['kind'] as int],
-        folder: folder,
+        folder: r['folder'] as String?,
         pinned: r['pinned'] == 1,
         title: head['title'] as String,
         preview: flat.replaceAll(RegExp(r'\s+'), ' ').trim(),
@@ -237,11 +286,12 @@ class Store {
         searchText: search,
       );
     } on WrongKey {
-      _clips.remove(id);
+      return null;
     }
   }
 
   Future<void> _reindex(String id) async {
+    _touched.add(id);
     final rows = _db.select('SELECT $_headColumns FROM clips WHERE id=? AND deleted=0', [id]);
     if (rows.isEmpty) {
       _clips.remove(id);
@@ -262,6 +312,7 @@ class Store {
       _keyOrNull(folder) ?? (throw StoreError('This folder is locked.'));
 
   void _notify() {
+    _lists.clear();
     if (!_changes.isClosed) _changes.add(null);
   }
 
@@ -272,9 +323,33 @@ class Store {
   Folder? folder(String id) => _folders[id];
   Clip? clip(String id) => _clips[id];
 
+  /// The last results, until something changes. The screen asks for the same list often.
+  final Map<String, List<Clip>> _lists = {};
+
   /// Clips of [view] that contain every word of [query], in display order.
   List<Clip> list(View view, {String query = '', bool? onPhone}) {
-    final words = query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final place = '${view is FolderView ? view.id : view.runtimeType}/$onPhone/';
+    final want = query.toLowerCase().trim();
+    final known = _lists['$place$want'];
+    if (known != null) return known;
+    if (_lists.length > 40) _lists.clear();
+    if (want.isEmpty) return _lists[place] = _sorted(view, onPhone);
+    final words = want.split(RegExp(r'\s+'));
+    // One more letter can only leave out clips of the list before it.
+    var from = list(view, onPhone: onPhone);
+    for (var n = want.length - 1; n > 0; n--) {
+      if (_lists['$place${want.substring(0, n)}'] case final shorter?) {
+        from = shorter;
+        break;
+      }
+    }
+    return _lists['$place$want'] = [
+      for (final c in from)
+        if (words.every(c._hay.contains)) c
+    ];
+  }
+
+  List<Clip> _sorted(View view, bool? onPhone) {
     final out = _clips.values.where((c) {
       final here = switch (view) {
         HistoryView() => c.folder == null,
@@ -282,7 +357,7 @@ class Store {
         EverythingView() => true,
         FolderView(:final id) => c.folder == id,
       };
-      return here && (onPhone == null || c.onPhone == onPhone) && words.every(c._hay.contains);
+      return here && (onPhone == null || c.onPhone == onPhone);
     }).toList();
     final oldestFirst = view is PinnedView || (view is FolderView && (_folders[view.id]?.isList ?? false));
     out.sort((a, b) {
@@ -323,10 +398,15 @@ class Store {
     return r.isEmpty ? 0 : r.first['updated'] as int;
   }
 
-  String _hash(Formats f) {
+  Future<String> _hash(Formats f) {
+    final key = _key;
+    return _sizeOf(f) > 64 * 1024 ? Isolate.run(() => _hashOf(key, f)) : Future.value(_hashOf(key, f));
+  }
+
+  static String _hashOf(Uint8List key, Formats f) {
     // Keyed, so it reveals nothing about the content. Apps rewrite HTML and RTF with new
     // ids on each copy, so the plain text identifies a clip when there is one.
-    final mac = hashes.Hmac(hashes.sha256, _key);
+    final mac = hashes.Hmac(hashes.sha256, key);
     for (final name in ['files', 'text', 'png', 'html', 'rtf']) {
       final d = f[name];
       if (d != null) {
@@ -340,16 +420,15 @@ class Store {
   Future<String> add(Formats formats, {String? folder, String title = ''}) async {
     final kind = kindOf(formats) ?? (throw StoreError('This clip is empty.'));
     final key = _keyFor(folder);
-    final hash = _hash(formats);
+    final hash = await _hash(formats);
     if (!(_folders[folder]?.isList ?? false)) {
-      for (final c in _clips.values) {
-        if (c.folder == folder && c.hash == hash) {
-          final now = _stamp(_updatedOf('clips', c.id));
-          _db.execute('UPDATE clips SET created=?,pos=?,updated=? WHERE id=?', [now, now, now, c.id]);
-          await _reindex(c.id);
-          _notify();
-          return c.id;
-        }
+      final same = _db.select('SELECT id FROM clips WHERE hash=? AND folder IS ? AND deleted=0', [hash, folder]);
+      if (same.isNotEmpty) {
+        final id = same.first['id'] as String, now = _stamp(_updatedOf('clips', id));
+        _db.execute('UPDATE clips SET created=?,pos=?,updated=? WHERE id=?', [now, now, now, id]);
+        await _reindex(id);
+        _notify();
+        return id;
       }
     }
     final id = newId();
@@ -380,8 +459,12 @@ class Store {
 
   /// Drops the oldest unpinned history clips above the limit.
   void _trim() {
-    final old = list(const HistoryView()).where((c) => !c.pinned).skip(historyLimit).map((c) => c.id).toList();
-    _remove(old);
+    _remove([
+      for (final r in _db.select(
+          'SELECT id FROM clips WHERE folder IS NULL AND pinned=0 AND deleted=0 ORDER BY pos DESC,id DESC LIMIT -1 OFFSET ?',
+          [historyLimit]))
+        r['id'] as String
+    ]);
   }
 
   Future<void> update(String id, Formats formats, {String? title}) async {
@@ -390,8 +473,9 @@ class Store {
     final key = _keyFor(c.folder);
     final head = await _sealHead(key, id, title ?? c.title, formats, c.device);
     final body = await seal(key, 'body/$id', _pack(formats));
+    final hash = await _hash(formats);
     _db.execute('UPDATE clips SET kind=?,size=?,hash=?,head=?,body=?,updated=? WHERE id=?',
-        [kind.index, _sizeOf(formats), _hash(formats), head, body, _stamp(_updatedOf('clips', id)), id]);
+        [kind.index, _sizeOf(formats), hash, head, body, _stamp(_updatedOf('clips', id)), id]);
     await _reindex(id);
     _notify();
   }
@@ -419,13 +503,14 @@ class Store {
             "UPDATE clips SET deleted=1,folder=NULL,head=NULL,body=NULL,hash='',size=0,updated=? WHERE id=?",
             [_stamp(_updatedOf('clips', id)), id]);
         _clips.remove(id);
+        _touched.add(id);
       }
     });
   }
 
   /// Clears the history. Pinned clips stay.
   void clearHistory() => delete(
-      _clips.values.where((c) => c.folder == null && !c.pinned).map((c) => c.id).toList());
+      [for (final r in _db.select('SELECT id FROM clips WHERE folder IS NULL AND pinned=0 AND deleted=0')) r['id'] as String]);
 
   /// Moves a clip, encrypting it again if the two places use different keys.
   Future<void> move(String id, String? folder) async {
@@ -538,6 +623,7 @@ class Store {
   Future<void> lockFolder(String id) async {
     if (_unlocked.remove(id) == null) return;
     _clips.removeWhere((_, c) => c.folder == id);
+    _lists.clear();
     await _reindexFolder(id);
     _notify();
   }
@@ -660,6 +746,7 @@ class Store {
             'INSERT INTO clips(id,updated,deleted) VALUES(?1,?2,1) ON CONFLICT(id) DO UPDATE SET '
             "updated=?2,deleted=1,folder=NULL,head=NULL,body=NULL,hash='',size=0", [id, rec.updated]);
         _clips.remove(id);
+        _touched.add(id);
       }
       return _notify();
     }
@@ -682,7 +769,7 @@ class Store {
     var head = parts['head']!, body = parts['body']!;
     var hash = '';
     if (meta['sealed'] != true) {
-      hash = _hash(_unpack(body));
+      hash = await _hash(_unpack(body));
       head = await seal(_key, 'head/$id', head);
       body = await seal(_key, 'body/$id', body);
     }
