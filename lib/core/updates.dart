@@ -36,7 +36,7 @@ class Updater {
   static const _source = String.fromEnvironment('COPYLEAF_UPDATES',
       defaultValue: 'https://api.github.com/repos/alimul-avro/Copyleaf/releases/latest');
   static const _publicKey = String.fromEnvironment('COPYLEAF_UPDATE_KEY', defaultValue: officialKey);
-  static const officialKey = '';
+  static const officialKey = '5p6FPHc/7Fhvr8Pmkka9qMIssruIz2ZdNKhaynjceJ4=';
 
   final http.Client _client;
   final String source, publicKey, current;
