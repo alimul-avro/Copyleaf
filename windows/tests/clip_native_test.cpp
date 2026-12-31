@@ -84,8 +84,14 @@ int main() {
   ::DestroyWindow(shown);
   CHECK(!clip::CaptureWindow(nullptr, &back));
 
-  CHECK(!clip::Autostart() && clip::SetAutostart(true) && clip::Autostart());
+  // A Copyleaf that is in use on this PC keeps its own entry.
+  const wchar_t* run = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+  wchar_t before[1024];
+  DWORD size = sizeof(before);
+  const bool had = ::RegGetValueW(HKEY_CURRENT_USER, run, L"Copyleaf", RRF_RT_REG_SZ, nullptr, before, &size) == ERROR_SUCCESS;
+  CHECK(clip::SetAutostart(true) && clip::Autostart());
   CHECK(clip::SetAutostart(false) && !clip::Autostart() && clip::SetAutostart(false));
+  if (had) CHECK(::RegSetKeyValueW(HKEY_CURRENT_USER, run, L"Copyleaf", REG_SZ, before, size) == ERROR_SUCCESS);
 
   std::printf(failures ? "%d failed\n" : "all passed\n", failures);
   return failures != 0;
