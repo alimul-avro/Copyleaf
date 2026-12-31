@@ -79,7 +79,7 @@ You can also sync through WebDAV storage such as Koofr or Nextcloud, or a folder
 - Cloud sync was tested with a temporary WebDAV server, not yet with Koofr, Nextcloud or other real services.
 - Android doesn't let apps read the clipboard in the background, so on a phone you tap Save.
 - Windows 11 may use the Print Screen key for its own Snipping Tool. Choose another key in Settings, Shortcuts, or use the Capture button.
-- Screen recording and a rich text editor are not included.
+- Screen recordings have no sound yet, and there is no rich text editor.
 
 ## Privacy
 
