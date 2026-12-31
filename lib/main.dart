@@ -104,7 +104,7 @@ class _CopyleafAppState extends State<CopyleafApp> {
     _messages = widget.model.messages.stream.listen((s) => _snacks.currentState
       ?..clearSnackBars()
       ..showSnackBar(SnackBar(content: Text(s), duration: const Duration(seconds: 3))));
-    _life = AppLifecycleListener(onResume: widget.model.onResume, onPause: widget.model.onPause);
+    _life = AppLifecycleListener(onResume: widget.model.onResume, onPause: widget.model.onPause, onHide: widget.model.onHide, onShow: widget.model.onShow);
   }
 
   @override

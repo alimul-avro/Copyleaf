@@ -237,18 +237,20 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
     _done = true;
     final ratio = MediaQuery.devicePixelRatioOf(context);
     final r = area == null ? null : Rect.fromLTRB(area.left * ratio, area.top * ratio, area.right * ratio, area.bottom * ratio);
+    if (then == 'record') {
+      await model.closePopup();
+      return model.record(r == null ? CaptureArea.screen : CaptureArea.area, area: r);
+    }
     await model.closePopup();
     try {
       final out = r == null ? png : await _cut(png, r.left.round(), r.top.round(), r.width.round(), r.height.round());
-      final id = await model.store.add({'png': out});
       if (then == 'text') {
+        await model.store.add({'png': out});
         final s = await Native.recognizeText(out);
         if (s != null) await model.addResult(textClip(s));
         return;
       }
-      await Native.writeClipboard({'png': out});
-      model.say('Screenshot copied');
-      final clip = model.store.clip(id);
+      final clip = await model.finishShot(out, keep: then == 'edit', toFile: then == 'file');
       if (then == 'edit' && clip != null) {
         await Native.showMain();
         model.editRequests.add(clip);
@@ -277,11 +279,14 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
     final png = AppScope.of(context).screenshot, r = _rect, c = Leaf.dark;
     if (png == null) return const SizedBox();
     final ratio = MediaQuery.devicePixelRatioOf(context), size = MediaQuery.sizeOf(context);
+    final records = AppScope.of(context).overlayRecords, first = records ? 'record' : 'copy';
     final marked = r != null && r.width > 3 && r.height > 3;
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): AppScope.read(context).closePopup,
-        const SingleActivator(LogicalKeyboardKey.enter): () => _finish(marked ? r : null, 'copy'),
+        const SingleActivator(LogicalKeyboardKey.enter): () => _finish(marked ? r : null, first),
+        const SingleActivator(LogicalKeyboardKey.keyR): () => _finish(marked ? r : null, 'record'),
+        const SingleActivator(LogicalKeyboardKey.keyS): () => _finish(marked ? r : null, 'file'),
         const SingleActivator(LogicalKeyboardKey.keyE): () => _finish(marked ? r : null, 'edit'),
         const SingleActivator(LogicalKeyboardKey.keyT): () => _finish(marked ? r : null, 'text'),
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _nudge(-1, 0),
@@ -309,7 +314,7 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
                 left: 0,
                 right: 0,
                 top: 40,
-                child: Center(child: _panel(c, const Text('Drag to choose an area. Press Enter for the whole screen, or Esc to cancel.'))),
+                child: Center(child: _panel(c, Text('Drag to choose an area${records ? ' to record' : ''}. Press Enter for the full screen, or Esc to cancel.'))),
               ),
             if (r != null)
               Positioned(
@@ -319,16 +324,20 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
               ),
             if (marked)
               Positioned(
-                left: r.left.clamp(8, math.max(8, size.width - 330)),
+                left: r.left.clamp(8, math.max(8, size.width - (records ? 180 : 540))),
                 top: r.bottom + 60 < size.height ? r.bottom + 8 : math.max(8, r.bottom - 60),
                 child: _panel(
                     c,
                     Row(mainAxisSize: MainAxisSize.min, children: [
-                      for (final (name, icon, then) in const [
-                        ('Copy (Enter)', Icons.copy, 'copy'),
-                        ('Edit (E)', Icons.draw_outlined, 'edit'),
-                        ('Text (T)', Icons.document_scanner_outlined, 'text'),
-                      ])
+                      for (final (name, icon, then) in records
+                          ? const [('Record (Enter)', Icons.fiber_manual_record, 'record')]
+                          : const [
+                              ('Copy (Enter)', Icons.copy, 'copy'),
+                              ('Save (S)', Icons.save_alt, 'file'),
+                              ('Edit (E)', Icons.draw_outlined, 'edit'),
+                              ('Text (T)', Icons.document_scanner_outlined, 'text'),
+                              ('Record (R)', Icons.fiber_manual_record, 'record'),
+                            ])
                         TextButton.icon(
                             onPressed: () => _finish(r, then),
                             style: TextButton.styleFrom(foregroundColor: c.accent),

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:copyleaf/app_model.dart';
+import 'package:copyleaf/core/save_files.dart';
 import 'package:copyleaf/core/store.dart';
 import 'package:copyleaf/core/vault_crypto.dart';
 import 'package:copyleaf/main.dart';
@@ -244,20 +245,127 @@ void main() {
     await settle(t);
   });
 
-  testWidgets('A shortcut copies the window in front', (t) async {
+  /// Stands in for Windows. Returns the calls that the app makes.
+  List<MethodCall> fakeWindows(Map<String, Object?> answers) {
+    final calls = <MethodCall>[];
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('copyleaf/native');
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return switch (call.method) { 'writeClipboard' => true, final n => answers[n] };
+    });
+    Native.isWindows = Native.supported = true;
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      Native.isWindows = Native.supported = false;
+    });
+    return calls;
+  }
+
+  testWidgets('Screenshots are copied, kept and saved as set', (t) async {
     final m = await start(t, phone: false, clips: false);
     final pic = img.encodePng(img.Image(width: 30, height: 20));
-    Object? copied;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('copyleaf/native'), (call) async {
-      if (call.method == 'writeClipboard') copied = call.arguments;
-      return switch (call.method) { 'captureWindow' => pic, 'writeClipboard' => true, _ => null };
-    });
+    final folder = Directory.systemTemp.createTempSync('shots');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final calls = fakeWindows({'captureWindow': pic, 'capture': {'png': pic}, 'pickFolder': folder.path});
+    Object? copied() => (calls.lastWhere((c) => c.method == 'writeClipboard').arguments as Map)['png'];
     expect(m.hotkeys.singleWhere((k) => k.id == Hotkey.window).label, 'Alt + S');
-    Native.isWindows = true;
-    await t.runAsync(m.captureWindow);
-    await settle(t);
+
+    await t.runAsync(() => m.takeScreenshot(CaptureArea.window));
     expect(m.store.list(const HistoryView()).single.kind, ClipKind.image);
-    if (Platform.isWindows) expect((copied! as Map)['png'], pic); // Elsewhere there is no clipboard for pictures.
+    expect(copied(), pic);
+
+    m.store.clearHistory();
+    calls.clear();
+    m.afterShot = AfterShot.copy;
+    await t.runAsync(() => m.takeScreenshot(CaptureArea.screen, fromApp: true));
+    expect(copied(), pic);
+    expect(m.store.list(const HistoryView()), isEmpty);
+    expect(calls.map((c) => c.method), containsAllInOrder(['stepAside', 'capture', 'showMain']));
+
+    m.afterShot = AfterShot.file;
+    await t.runAsync(() async {
+      await m.chooseShotFolder();
+      await m.takeScreenshot(CaptureArea.window);
+      await m.takeScreenshot(CaptureArea.window);
+    });
+    final files = folder.listSync();
+    expect(files, hasLength(2));
+    expect((files.first as File).readAsBytesSync(), pic);
+    await settle(t);
+  });
+
+  testWidgets('A recording becomes a clip that can be saved elsewhere', (t) async {
+    final m = await start(t, phone: false, clips: false);
+    final folder = Directory.systemTemp.createTempSync('videos');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final calls = fakeWindows({'record': true, 'pickFolder': folder.path, 'pickSavePath': '${folder.path}/Mine.mp4'});
+    late String path;
+    await t.runAsync(() async {
+      await m.chooseRecordingFolder();
+      await m.record(CaptureArea.window);
+      expect(m.recording, true);
+      final what = calls.singleWhere((c) => c.method == 'record').arguments as Map;
+      expect(what['kind'], 'window');
+      path = what['path'] as String;
+      File(path).writeAsStringSync('video');
+      await m.record(CaptureArea.screen); // The second time stops it.
+      expect(calls.last.method, 'stopRecording');
+      await m.recorded({'path': path, 'saved': true, 'whole': true});
+    });
+    expect(m.recording, false);
+    final clip = m.store.list(const HistoryView()).single;
+    expect(clip.kind, ClipKind.files);
+    await settle(t);
+    expect(find.text('Save as…'), findsOneWidget);
+    expect(find.text('Show in folder'), findsOneWidget);
+    await shoot(t, 'pc-recording-light');
+    await t.runAsync(() => m.saveAs(clip));
+    expect(File('${folder.path}/Mine.mp4').readAsStringSync(), 'video');
+  });
+
+  testWidgets('The capture menu has every choice', (t) async {
+    final m = await start(t, phone: false);
+    await t.tap(find.text('Capture'));
+    await settle(t);
+    for (final s in ['Area', 'Active window', 'Full screen']) {
+      expect(find.text(s), findsNWidgets(2));
+    }
+    expect(find.text('Alt + S'), findsOneWidget);
+    await shoot(t, 'pc-capture-light');
+    await t.tap(find.text('Capture'));
+    await settle(t);
+    await t.tap(find.text('Settings'));
+    await settle(t);
+    await t.scrollUntilVisible(find.text('Folder for recordings'), 200, scrollable: find.byType(Scrollable).last);
+    await settle(t);
+    await shoot(t, 'pc-presets-light');
+    expect(m.afterShot, AfterShot.keep);
+  });
+
+  test('Clips are saved in their own kind of file', () async {
+    final png = img.encodePng(img.Image(width: 4, height: 4, numChannels: 4));
+    expect(saveTypes({'png': png}).map((x) => x.ending), ['png', 'jpg']);
+    expect(await contentsAs({'png': png}, 'png'), png);
+    final jpg = img.decodeJpg(Uint8List.fromList(await contentsAs({'png': png}, 'jpg')))!;
+    expect(jpg.getPixel(1, 1).r, greaterThan(250));
+    final web = {'text': utf8.encode('Hé'), 'html': utf8.encode('<b>Hé</b>')};
+    expect(saveTypes(web).map((x) => x.ending), ['txt', 'html']);
+    expect(utf8.decode(await contentsAs(web, 'txt')), 'Hé');
+    expect(utf8.decode(await contentsAs(web, 'html')), contains('<b>Hé</b>'));
+    expect(fileNameFrom('a/b: c?'), 'a b  c');
+    expect(fileNameFrom('con'), 'Clip');
+
+    final d = Directory.systemTemp.createTempSync('copy');
+    File('${d.path}/a.txt').writeAsStringSync('1');
+    Directory('${d.path}/in/deep').createSync(recursive: true);
+    File('${d.path}/in/deep/b.txt').writeAsStringSync('2');
+    await copyInto(['${d.path}/a.txt', '${d.path}/in'], '${d.path}/out');
+    await copyInto(['${d.path}/a.txt'], '${d.path}/out');
+    expect(File('${d.path}/out/a 2.txt').readAsStringSync(), '1');
+    expect(File('${d.path}/out/in/deep/b.txt').readAsStringSync(), '2');
+    await expectLater(copyInto(['${d.path}/in'], '${d.path}/in/deep'), throwsA(isA<StoreError>()));
+    d.deleteSync(recursive: true);
   });
 
   test('Every sound in the list comes with the app', () {

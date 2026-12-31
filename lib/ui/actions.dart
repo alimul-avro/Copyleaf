@@ -1,9 +1,7 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Clip, View;
-import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app_model.dart';
@@ -121,17 +119,17 @@ List<ClipAction> actionsFor(BuildContext context, AppModel model, Clip clip, For
         if (!await Native.openFile(path)) model.say("This file can't be opened");
       });
     }
+    add('Files', 'Show in folder', Icons.folder_open, () async {
+      if (!await Native.showInFolder(utf8.decode(f['files']!).split('\n').first)) model.say("This file isn't there any more");
+    });
     add('Files', 'Copy the paths as text', Icons.copy, () => model.addResult(textClip(utf8.decode(f['files']!))));
   }
   if (Native.isWindows && f['files'] == null) {
     add('Tools', 'Open in its app', Icons.launch, () async {
       if (!await Native.openFile(await model.saveAsFile(clip))) model.say('No app can open this clip');
     });
-    add('Tools', 'Save as a file in Downloads', Icons.save_alt, () async {
-      final dir = await getDownloadsDirectory();
-      model.say('Saved ${File(await model.saveAsFile(clip, folder: dir?.path)).uri.pathSegments.last}');
-    });
   }
+  if (!Native.isPhone || f['files'] == null) add('Tools', 'Save as…', Icons.save_alt, () => model.saveAs(clip));
   if (Native.isPhone && f['files'] == null) {
     add('Suggested', 'Share', Icons.share_outlined, () => Native.share(text: text, png: png));
   }
@@ -369,8 +367,8 @@ class _ClipDetailState extends State<ClipDetail> {
         : actionsFor(host, model, clip, f)
             .where((a) => const {
                   'Open in browser', 'Send an email', 'Remove formatting', 'Google Translate', 'Google', //
-                  'Read aloud', 'Extract text', 'Draw and crop…', 'Grayscale', 'Share', 'Open in its app',
-                }.contains(a.name))
+                  'Read aloud', 'Extract text', 'Draw and crop…', 'Grayscale', 'Share', 'Open in its app', 'Save as…', 'Show in folder',
+                }.contains(a.name) || clip.kind == ClipKind.files && a.name.startsWith('Open '))
             .toList();
     String chip(ClipAction a) => switch (a.name) { 'Google Translate' => 'Translate', 'Google' => 'Search the web', final n => n };
     final buttons = Row(spacing: 8, children: [

@@ -162,7 +162,16 @@ class _SettingsPageState extends State<SettingsPage> {
                       },
                       child: const Text('Clear'))),
             ]),
-            if (Native.isWindows || !Native.isPhone)
+            if (!Native.isPhone)
+              _Section('Screenshots and recordings', [
+                _Row('After a screenshot', 'Applies to all three kinds.',
+                    _choice(m.afterShot, {for (final a in AfterShot.values) a: a.label}, (v) => m.afterShot = v)),
+                _Row('Folder for screenshots', m.shotFolder,
+                    OutlinedButton(onPressed: () => attempt(context, m.chooseShotFolder), child: const Text('Change'))),
+                _Row('Folder for recordings', m.recordingFolder,
+                    OutlinedButton(onPressed: () => attempt(context, m.chooseRecordingFolder), child: const Text('Change'))),
+              ]),
+            if (!Native.isPhone)
               _Section('Shortcuts', [
                 for (final k in m.hotkeys)
                   _Row(

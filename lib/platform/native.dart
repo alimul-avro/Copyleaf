@@ -12,7 +12,8 @@ class Native {
   static const _channel = MethodChannel('copyleaf/native');
   static bool isWindows = Platform.isWindows;
   static bool isPhone = Platform.isAndroid;
-  static final bool _supported = Platform.isWindows || Platform.isAndroid;
+  /// Whether there is a Windows or Android side. A test can stand in for it.
+  static bool supported = Platform.isWindows || Platform.isAndroid;
 
   static void Function()? onClipboardChanged;
   static void Function(int id)? onHotkey;
@@ -24,6 +25,9 @@ class Native {
 
   /// The phone joined a Wi-Fi network.
   static void Function()? onNetwork;
+
+  /// A screen recording ended.
+  static void Function(Map<Object?, Object?> result)? onRecorded;
 
   /// Something that another app sent to Copyleaf.
   static void Function(Map<Object?, Object?> message)? onReceived;
@@ -42,25 +46,27 @@ class Native {
             onNetwork?.call();
           case 'disconnect':
             onDisconnect?.call();
+          case 'recorded':
+            onRecorded?.call(call.arguments as Map<Object?, Object?>);
           case 'received':
             onReceived?.call(call.arguments as Map<Object?, Object?>);
         }
       });
 
   static Future<T?> _call<T>(String method, [Object? args]) async =>
-      _supported ? _channel.invokeMethod<T>(method, args) : null;
+      supported ? _channel.invokeMethod<T>(method, args) : null;
 
   static Future<Map<Object?, Object?>?> ready() async =>
       isPhone ? _channel.invokeMethod<Map<Object?, Object?>>('ready') : null;
 
   static Future<Formats> readClipboard() async {
-    if (_supported) return await _channel.invokeMapMethod<String, Uint8List>('readClipboard') ?? {};
+    if (supported) return await _channel.invokeMapMethod<String, Uint8List>('readClipboard') ?? {};
     final t = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
     return t == null || t.isEmpty ? {} : textClip(t);
   }
 
   static Future<bool> writeClipboard(Formats f) async {
-    if (_supported) return await _channel.invokeMethod<bool>('writeClipboard', f) ?? false;
+    if (supported) return await _channel.invokeMethod<bool>('writeClipboard', f) ?? false;
     await Clipboard.setData(ClipboardData(text: utf8.decode(f['text'] ?? const [])));
     return true;
   }
@@ -89,7 +95,7 @@ class Native {
 
   /// Lets the person choose a sound file. Null when they cancel.
   static Future<({String path, String name})?> pickSound() async {
-    final m = _supported ? await _channel.invokeMapMethod<String, String>('pickSound') : null;
+    final m = supported ? await _channel.invokeMapMethod<String, String>('pickSound') : null;
     return m == null ? null : (path: m['path']!, name: m['name']!);
   }
 
@@ -102,13 +108,38 @@ class Native {
   static Future<bool> batterySaved() async => isPhone && (await _call<bool>('batterySaved') ?? false);
   static Future<void> askBattery() => _call('askBattery');
 
+  /// Android only. Lets the person choose a place and saves a file there. False when they cancel.
+  static Future<bool> saveDocument(String name, String mime, Uint8List data) async =>
+      await _call<bool>('saveDocument', {'name': name, 'mime': mime, 'data': data}) ?? false;
+
   // Windows only.
   static Future<bool> paste() async => await _call<bool>('paste') ?? false;
   static Future<void> showPopup(int width, int height) => _call('showPopup', {'width': width, 'height': height});
   static Future<void> closePopup() => _call('closePopup');
   static Future<void> showMain() => _call('showMain');
-  static Future<Map<String, Object?>?> capture() async =>
-      isWindows ? _channel.invokeMapMethod<String, Object?>('capture') : null;
+  /// A picture of all screens. With [overlay], this window hides until [showOverlay] or [closePopup].
+  static Future<Map<String, Object?>?> capture({bool overlay = true}) async =>
+      isWindows ? _channel.invokeMapMethod<String, Object?>('capture', overlay) : null;
+
+  /// Hides this window and brings back the one that was in front before it.
+  static Future<void> stepAside() => _call('stepAside');
+
+  /// Starts to record an `area`, the `window` in front or the `screen`.
+  static Future<bool> record(Map<String, Object?> what) async => await _call<bool>('record', what) ?? false;
+  /// Gives memory back to Windows that isn't in use now.
+  static Future<void> rest() => _call('rest');
+  static Future<void> stopRecording() => _call('stopRecording');
+
+  /// The person's own folders for `pictures` and `videos`.
+  static Future<Map<String, String>> folders() async =>
+      isWindows ? await _channel.invokeMapMethod<String, String>('folders') ?? {} : {};
+  static Future<String?> pickFolder(String start) => _call<String>('pickFolder', start);
+
+  /// Asks where to save a file. [types] has pairs of a name and an ending.
+  static Future<String?> pickSavePath(String name, List<String> types) =>
+      _call<String>('pickSavePath', {'name': name, 'types': types});
+  static Future<bool> showInFolder(String path) async => await _call<bool>('showInFolder', path) ?? false;
+
   /// A picture of the window that is in front.
   static Future<Uint8List?> captureWindow() async => isWindows ? _channel.invokeMethod<Uint8List>('captureWindow') : null;
   static Future<void> showOverlay(Map<String, Object?> area) =>
@@ -141,13 +172,18 @@ class Hotkey {
   final bool enabled;
 
   static const alt = 1, ctrl = 2, shift = 4, win = 8;
-  static const pasteMenu = 1, actions = 2, screenshot = 3, edit = 4, window = 5;
+  static const pasteMenu = 1, actions = 2, screenshot = 3, edit = 4, window = 5, screen = 6;
+  static const recordArea = 7, recordWindow = 8, recordScreen = 9;
 
   static const defaults = [
     Hotkey(pasteMenu, 'Open the paste menu', ctrl | shift, 0x56),
     Hotkey(actions, 'Actions for the latest clip', ctrl | shift, 0x41),
-    Hotkey(screenshot, 'Take a screenshot', 0, 0x2c),
-    Hotkey(window, 'Take a screenshot of the active window', alt, 0x53),
+    Hotkey(screenshot, 'Screenshot of an area', 0, 0x2c),
+    Hotkey(window, 'Screenshot of the active window', alt, 0x53),
+    Hotkey(screen, 'Screenshot of the full screen', alt | shift, 0x53),
+    Hotkey(recordArea, 'Record an area, or stop', alt | shift, 0x52),
+    Hotkey(recordWindow, 'Record the active window, or stop', alt | shift, 0x57),
+    Hotkey(recordScreen, 'Record the full screen, or stop', alt | shift, 0x46),
     Hotkey(edit, 'Edit the latest clip', ctrl | shift, 0x45),
   ];
 

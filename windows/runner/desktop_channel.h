@@ -8,7 +8,10 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
+
+#include "recorder.h"
 
 // Connects the app to Windows: clipboard, shortcuts, tray icon and the three shapes of
 // the window (normal, paste menu at the cursor, screenshot overlay).
@@ -42,6 +45,11 @@ class DesktopChannel {
   void TrayMenu();
   void SetHotkeys(const flutter::EncodableList& keys, Result* result);
   HWND PasteTarget() const;
+  // Hides this window and brings back the one that was in front before it.
+  HWND StepAside();
+  bool Record(const flutter::EncodableMap& what);
+  void Recorded(WPARAM outcome);
+  void Notify(const std::wstring& title, const std::wstring& text);
 
   static void CALLBACK OnForeground(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG,
                                     DWORD, DWORD);
@@ -68,6 +76,9 @@ class DesktopChannel {
   bool was_visible_ = false;
   bool paused_ = false;
   bool quitting_ = false;
+  rec::Recorder recorder_;
+  rec::Controls controls_;
+  std::wstring notified_;  // The file that the last notification was about.
 };
 
 #endif  // RUNNER_DESKTOP_CHANNEL_H_

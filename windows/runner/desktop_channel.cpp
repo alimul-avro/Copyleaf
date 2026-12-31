@@ -4,6 +4,7 @@
 #include <dwmapi.h>
 #include <mmsystem.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <windowsx.h>
 
 #include <algorithm>
@@ -16,6 +17,7 @@
 
 namespace {
 constexpr UINT kTrayMessage = WM_APP + 1;
+constexpr UINT kRecorded = WM_APP + 2;
 constexpr UINT_PTR kClipboardTimer = 101;
 constexpr UINT_PTR kUncloakTimer = 102;
 constexpr UINT_PTR kSoundTimer = 103;
@@ -24,7 +26,7 @@ constexpr UINT kTrayId = 1;
 constexpr DWORD kCloak = 13;    // DWMWA_CLOAK
 constexpr DWORD kDarkBar = 20;  // DWMWA_USE_IMMERSIVE_DARK_MODE
 constexpr DWORD kCorners = 33;  // DWMWA_WINDOW_CORNER_PREFERENCE
-enum { kMenuOpen = 1, kMenuPause, kMenuQuit };
+enum { kMenuOpen = 1, kMenuPause, kMenuQuit, kMenuStop };
 
 using flutter::EncodableList;
 using flutter::EncodableMap;
@@ -91,6 +93,81 @@ std::wstring PickSoundFile(HWND owner) {
             OFN_HIDEREADONLY;
   return ::GetOpenFileNameW(&o) ? path : L"";
 }
+
+// `filters` has pairs of a name and an ending, such as "PNG picture" and "png".
+std::wstring PickSavePath(HWND owner, const std::string& name,
+                          const EncodableList& filters) {
+  std::wstring filter, first;
+  for (size_t i = 0; i + 1 < filters.size(); i += 2) {
+    const auto* label = std::get_if<std::string>(&filters[i]);
+    const auto* ending = std::get_if<std::string>(&filters[i + 1]);
+    if (!label || !ending) return L"";
+    const std::wstring e = clip::Widen(*ending);
+    if (first.empty()) first = e;
+    filter += clip::Widen(*label) + L" (*." + e + L")" + L'\0' + L"*." + e + L'\0';
+  }
+  filter += L'\0';
+  wchar_t path[1024] = L"";
+  ::wcsncpy_s(path, clip::Widen(name).c_str(), _TRUNCATE);
+  OPENFILENAMEW o = {};
+  o.lStructSize = sizeof(o);
+  o.hwndOwner = owner;
+  o.lpstrFilter = filters.empty() ? nullptr : filter.c_str();
+  o.lpstrDefExt = first.empty() ? nullptr : first.c_str();
+  o.lpstrFile = path;
+  o.nMaxFile = 1024;
+  o.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR |
+            OFN_HIDEREADONLY;
+  return ::GetSaveFileNameW(&o) ? path : L"";
+}
+
+std::wstring PickFolder(HWND owner, const std::wstring& start) {
+  std::wstring out;
+  IFileOpenDialog* d = nullptr;
+  if (FAILED(::CoCreateInstance(CLSID_FileOpenDialog, nullptr,
+                                CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d)))) {
+    return out;
+  }
+  DWORD options = 0;
+  d->GetOptions(&options);
+  d->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+  IShellItem* item = nullptr;
+  if (!start.empty() && SUCCEEDED(::SHCreateItemFromParsingName(
+                            start.c_str(), nullptr, IID_PPV_ARGS(&item)))) {
+    d->SetFolder(item);
+    item->Release();
+    item = nullptr;
+  }
+  if (SUCCEEDED(d->Show(owner)) && SUCCEEDED(d->GetResult(&item))) {
+    wchar_t* path = nullptr;
+    if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+      out = path;
+      ::CoTaskMemFree(path);
+    }
+    item->Release();
+  }
+  d->Release();
+  return out;
+}
+
+std::string KnownFolder(REFKNOWNFOLDERID id) {
+  wchar_t* path = nullptr;
+  std::string out;
+  if (SUCCEEDED(::SHGetKnownFolderPath(id, 0, nullptr, &path))) {
+    out = clip::Narrow(path);
+  }
+  ::CoTaskMemFree(path);
+  return out;
+}
+
+// Opens the folder of a file with the file selected.
+bool ShowInFolder(const std::wstring& path) {
+  PIDLIST_ABSOLUTE id = ::ILCreateFromPathW(path.c_str());
+  if (!id) return false;
+  const bool ok = SUCCEEDED(::SHOpenFolderAndSelectItems(id, 0, nullptr, 0));
+  ::ILFree(id);
+  return ok;
+}
 }  // namespace
 
 HWND DesktopChannel::last_target_ = nullptr;
@@ -124,6 +201,8 @@ DesktopChannel::DesktopChannel(HWND window, flutter::FlutterEngine* engine)
 }
 
 DesktopChannel::~DesktopChannel() {
+  controls_.Hide();
+  recorder_.Finish();  // Completes the video file.
   channel_->SetMethodCallHandler(nullptr);
   ::RemoveClipboardFormatListener(window_);
   if (hook_) ::UnhookWinEvent(hook_);
@@ -235,9 +314,14 @@ std::optional<LRESULT> DesktopChannel::HandleMessage(UINT message,
         Send("popupLost");
       }
       return 0;
+    case kRecorded:
+      Recorded(wparam);
+      return 0;
     case kTrayMessage:
       if (LOWORD(lparam) == WM_LBUTTONUP) {
         ShowMain();
+      } else if (LOWORD(lparam) == NIN_BALLOONUSERCLICK) {
+        if (!notified_.empty()) ShowInFolder(notified_);
       } else if (LOWORD(lparam) == WM_RBUTTONUP) {
         TrayMenu();
       }
@@ -264,6 +348,9 @@ void DesktopChannel::AddTrayIcon() {
 void DesktopChannel::TrayMenu() {
   HMENU menu = ::CreatePopupMenu();
   ::AppendMenuW(menu, MF_STRING, kMenuOpen, L"Open Copyleaf");
+  if (recorder_.running()) {
+    ::AppendMenuW(menu, MF_STRING, kMenuStop, L"Stop recording");
+  }
   ::AppendMenuW(menu, MF_STRING | (paused_ ? MF_CHECKED : 0), kMenuPause,
                 L"Pause saving");
   ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -277,6 +364,8 @@ void DesktopChannel::TrayMenu() {
   ::DestroyMenu(menu);
   if (id == kMenuOpen) {
     ShowMain();
+  } else if (id == kMenuStop) {
+    recorder_.Stop();
   } else if (id == kMenuPause) {
     paused_ = !paused_;
     Send("paused", Value(paused_));
@@ -373,6 +462,75 @@ void DesktopChannel::Restore(bool show) {
   }
 }
 
+HWND DesktopChannel::StepAside() {
+  HWND target = PasteTarget();
+  YieldFocus();
+  ::ShowWindow(window_, SW_HIDE);
+  if (target) {
+    if (::IsIconic(target)) ::ShowWindow(target, SW_RESTORE);
+    ::SetForegroundWindow(target);
+  }
+  ::DwmFlush();
+  ::Sleep(200);  // Let the other window finish drawing.
+  return target;
+}
+
+bool DesktopChannel::Record(const EncodableMap& what) {
+  if (recorder_.running()) return false;
+  const auto kind = Arg<std::string>(what, "kind", "");
+  const auto path = clip::Widen(Arg<std::string>(what, "path", ""));
+  HWND front = Arg<bool>(what, "aside", false) ? StepAside() : ::GetForegroundWindow();
+  RECT area = {};
+  HWND follow = nullptr;
+  if (kind == "window") {
+    follow = front ? ::GetAncestor(front, GA_ROOT) : nullptr;
+    if (!follow || ::IsIconic(follow) || !rec::FrameOf(follow, &area)) return false;
+  } else if (kind == "screen") {
+    // The screen that the person is using.
+    POINT p;
+    ::GetCursorPos(&p);
+    MONITORINFO m = {};
+    m.cbSize = sizeof(m);
+    ::GetMonitorInfoW(::MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &m);
+    area = m.rcMonitor;
+  } else {
+    area.left = Arg<int>(what, "left", 0);
+    area.top = Arg<int>(what, "top", 0);
+    area.right = area.left + Arg<int>(what, "width", 0);
+    area.bottom = area.top + Arg<int>(what, "height", 0);
+  }
+  if (!recorder_.Start(window_, kRecorded, area, follow, path)) return false;
+  controls_.Show(&recorder_, kind != "screen");
+  return true;
+}
+
+void DesktopChannel::Recorded(WPARAM outcome) {
+  controls_.Hide();
+  const std::wstring& path = recorder_.path();
+  Send("recorded", Value(EncodableMap{
+                       {Value("path"), Value(clip::Narrow(path))},
+                       {Value("saved"), Value(outcome != rec::kFailed)},
+                       {Value("whole"), Value(outcome == rec::kSaved)},
+                   }));
+  notified_ = outcome == rec::kFailed ? L"" : path;
+  Notify(outcome == rec::kFailed ? L"The recording failed" : L"Recording saved",
+         outcome == rec::kFailed
+             ? L"Check the folder for recordings in Settings."
+             : path.substr(path.find_last_of(L"\\/") + 1));
+}
+
+void DesktopChannel::Notify(const std::wstring& title, const std::wstring& text) {
+  NOTIFYICONDATAW n = {};
+  n.cbSize = sizeof(n);
+  n.hWnd = window_;
+  n.uID = kTrayId;
+  n.uFlags = NIF_INFO;
+  n.dwInfoFlags = NIIF_NONE | NIIF_NOSOUND;
+  ::wcsncpy_s(n.szInfoTitle, title.c_str(), _TRUNCATE);
+  ::wcsncpy_s(n.szInfo, text.c_str(), _TRUNCATE);
+  ::Shell_NotifyIconW(NIM_MODIFY, &n);
+}
+
 void DesktopChannel::SetHotkeys(const EncodableList& keys, Result* result) {
   for (int id : hotkeys_) ::UnregisterHotKey(window_, id);
   hotkeys_.clear();
@@ -449,7 +607,10 @@ void DesktopChannel::Handle(const flutter::MethodCall<Value>& call,
     return result->Success();
   }
   if (name == "capture") {
-    const bool visible = ::IsWindowVisible(window_) != 0;
+    // True when the overlay follows, which shows this window again. False leaves
+    // everything as it is and takes the picture at once.
+    const bool overlay = !flag || *flag;
+    const bool visible = overlay && ::IsWindowVisible(window_) != 0;
     if (visible) {
       SetDwm(window_, kCloak, TRUE);
       ::DwmFlush();
@@ -469,6 +630,39 @@ void DesktopChannel::Handle(const flutter::MethodCall<Value>& call,
         {Value("width"), Value(static_cast<int>(area.right - area.left))},
         {Value("height"), Value(static_cast<int>(area.bottom - area.top))},
     }));
+  }
+  if (name == "stepAside") {
+    StepAside();
+    return result->Success();
+  }
+  if (name == "record" && map) return result->Success(Value(Record(*map)));
+  if (name == "stopRecording") {
+    recorder_.Stop();
+    return result->Success();
+  }
+  if (name == "rest") {
+    const SIZE_T all = static_cast<SIZE_T>(-1);
+    ::SetProcessWorkingSetSize(::GetCurrentProcess(), all, all);
+    return result->Success();
+  }
+  if (name == "folders") {
+    return result->Success(Value(EncodableMap{
+        {Value("pictures"), Value(KnownFolder(FOLDERID_Pictures))},
+        {Value("videos"), Value(KnownFolder(FOLDERID_Videos))},
+    }));
+  }
+  if (name == "pickFolder") {
+    const std::wstring path = PickFolder((::IsWindowVisible(window_) ? window_ : nullptr), text ? clip::Widen(*text) : L"");
+    return path.empty() ? result->Success() : result->Success(Value(clip::Narrow(path)));
+  }
+  if (name == "pickSavePath" && map) {
+    const std::wstring path =
+        PickSavePath((::IsWindowVisible(window_) ? window_ : nullptr), Arg<std::string>(*map, "name", ""),
+                     Arg<EncodableList>(*map, "types", {}));
+    return path.empty() ? result->Success() : result->Success(Value(clip::Narrow(path)));
+  }
+  if (name == "showInFolder" && text) {
+    return result->Success(Value(ShowInFolder(clip::Widen(*text))));
   }
   if (name == "captureWindow") {
     clip::Bytes png;

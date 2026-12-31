@@ -114,7 +114,7 @@ class _HomeState extends State<Home> {
                         _rail(c, 'Pinned', Icons.push_pin_outlined, _place == _Place.pinned, () => _go(_Place.pinned)),
                         _rail(c, 'Folders', Icons.folder_outlined, _place == _Place.folders, () => _go(_Place.folders)),
                         _rail(c, 'Lists', Icons.format_list_bulleted, lists, () => _go(_Place.lists)),
-                        _rail(c, 'Capture', Icons.crop_free, false, m.takeScreenshot),
+                        _captureMenu(c, m),
                         _rail(c, 'New', Icons.add, false, () => _write(folder?.id)),
                       ]),
                       _rail(c, 'Settings', Icons.tune, _place == _Place.settings, () => _go(_Place.settings)),
@@ -193,6 +193,40 @@ class _HomeState extends State<Home> {
           ]),
         ),
       ),
+    );
+  }
+
+  Widget _captureMenu(Leaf c, AppModel m) {
+    if (m.recording) return _rail(c, 'Stop', Icons.stop_circle_outlined, true, () => m.record(CaptureArea.area));
+    MenuItemButton item(String name, IconData icon, int hotkey, VoidCallback run) {
+      final k = m.hotkeys.singleWhere((k) => k.id == hotkey);
+      return MenuItemButton(
+          onPressed: run,
+          leadingIcon: Icon(icon, size: 20),
+          trailingIcon: Text(k.enabled ? k.label : '', style: TextStyle(fontSize: 12, color: c.muted)),
+          child: Text(name));
+    }
+
+    Widget title(String s) => Padding(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
+        child: Text(s, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.muted)));
+    void shoot(CaptureArea a) => m.takeScreenshot(a, fromApp: true);
+    void record(CaptureArea a) => m.record(a, fromApp: true);
+    return MenuAnchor(
+      alignmentOffset: const Offset(78, -58),
+      menuChildren: [
+        title('Screenshot'),
+        item('Area', Icons.crop_free, Hotkey.screenshot, () => shoot(CaptureArea.area)),
+        item('Active window', Icons.web_asset, Hotkey.window, () => shoot(CaptureArea.window)),
+        item('Full screen', Icons.desktop_windows_outlined, Hotkey.screen, () => shoot(CaptureArea.screen)),
+        const Divider(height: 12),
+        title('Record video'),
+        item('Area', Icons.crop_free, Hotkey.recordArea, () => record(CaptureArea.area)),
+        item('Active window', Icons.web_asset, Hotkey.recordWindow, () => record(CaptureArea.window)),
+        item('Full screen', Icons.desktop_windows_outlined, Hotkey.recordScreen, () => record(CaptureArea.screen)),
+      ],
+      builder: (_, menu, _) =>
+          _rail(c, 'Capture', Icons.crop_free, menu.isOpen, () => menu.isOpen ? menu.close() : menu.open()),
     );
   }
 

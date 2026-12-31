@@ -33,6 +33,7 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == Bridge.PICK_SOUND) return Bridge.get(this).soundPicked(resultCode, data)
+        if (requestCode == Bridge.SAVE_FILE) return Bridge.get(this).placePicked(resultCode, data)
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
     }

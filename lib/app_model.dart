@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'core/html_tools.dart';
+import 'core/save_files.dart';
 import 'core/store.dart';
 import 'core/vault_crypto.dart';
 import 'platform/native.dart';
@@ -35,6 +36,19 @@ enum CopySound {
   own('My own');
 
   const CopySound(this.label);
+  final String label;
+}
+
+/// What a screenshot or a recording shows.
+enum CaptureArea { area, window, screen }
+
+/// What happens to a screenshot.
+enum AfterShot {
+  keep('Copy and keep in Copyleaf'),
+  copy('Only copy'),
+  file('Copy, keep and save as a file');
+
+  const AfterShot(this.label);
   final String label;
 }
 
@@ -104,6 +118,7 @@ class AppModel extends ChangeNotifier {
     Native.onReceived = _received;
     Native.onDisconnect = disconnectAll;
     Native.onNetwork = lan.resume;
+    Native.onRecorded = recorded;
     await Native.setPaused(paused);
     busyHotkeys = await Native.setHotkeys(hotkeys);
     final first = await Native.ready();
@@ -116,11 +131,14 @@ class AppModel extends ChangeNotifier {
       debugPrint('lan: $e');
     }
     await _openSync();
+    _own = await Native.folders();
+    notifyListeners();
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _rest?.cancel();
     _sub.cancel();
     messages.close();
     asks.close();
@@ -225,6 +243,29 @@ class AppModel extends ChangeNotifier {
     } on Exception catch (e) {
       debugPrint('sound: $e'); // Copying must never fail because of a sound.
     }
+  }
+
+  // Presets for screenshots and recordings
+
+  AfterShot get afterShot => AfterShot.values.asNameMap()[_settings['afterShot']] ?? AfterShot.keep;
+  set afterShot(AfterShot v) {
+    _settings['afterShot'] = v.name;
+    _save();
+  }
+
+  Map<String, String> _own = {};
+  String _folder(String setting, String own) =>
+      _settings[setting] as String? ?? p.join(_own[own] ?? _dir.path, 'Copyleaf');
+  String get shotFolder => _folder('shotFolder', 'pictures');
+  String get recordingFolder => _folder('recordingFolder', 'videos');
+
+  Future<void> chooseShotFolder() => _chooseFolder('shotFolder', shotFolder);
+  Future<void> chooseRecordingFolder() => _chooseFolder('recordingFolder', recordingFolder);
+  Future<void> _chooseFolder(String setting, String now) async {
+    final path = await Native.pickFolder(now);
+    if (path == null) return;
+    _settings[setting] = path;
+    _save();
   }
 
   List<int> busyHotkeys = [];
@@ -382,26 +423,56 @@ class AppModel extends ChangeNotifier {
     say('Copied the result');
   }
 
-  /// Writes the clip to a file and returns its path.
-  Future<String> saveAsFile(Clip c, {String? folder}) async {
+  /// Writes the clip to a temporary file and returns its path.
+  Future<String> saveAsFile(Clip c) async {
     final f = await store.formats(c.id);
-    final (ending, data) = f['png'] != null
-        ? ('png', f['png']!)
-        : f['html'] != null
-            ? ('html', f['html']!)
-            : ('txt', utf8.encode(Store.textOf(f) ?? ''));
-    final dir = Directory(folder ?? p.join((await getTemporaryDirectory()).path, 'copyleaf'));
+    final ending = f['png'] == null && f['html'] != null ? 'html' : saveTypes(f).first.ending;
+    final dir = Directory(p.join((await getTemporaryDirectory()).path, 'copyleaf'));
     await dir.create(recursive: true);
-    final wanted = (c.title.isEmpty ? c.preview : c.title).replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), ' ').trim();
-    final short = wanted.length > 60 ? wanted.substring(0, 60) : wanted;
-    var name = short.replaceAll(RegExp(r'[ .]+$'), '');
-    if (name.isEmpty) name = 'Clip';
-    var file = File(p.join(dir.path, '$name.$ending'));
-    for (var i = 2; folder != null && await file.exists(); i++) {
-      file = File(p.join(dir.path, '$name $i.$ending'));
-    }
-    await file.writeAsBytes(data);
+    final file = File(p.join(dir.path, '${_nameOf(c)}.$ending'));
+    await file.writeAsBytes(await contentsAs(f, ending));
     return file.path;
+  }
+
+  static String _nameOf(Clip c) =>
+      c.title.isEmpty && c.kind == ClipKind.image ? datedName('Picture', DateTime.fromMillisecondsSinceEpoch(c.created)) : fileNameFrom(c.title.isEmpty ? c.preview : c.title);
+
+  /// Asks for a place and saves the clip there: a picture as a picture, text as text, and
+  /// copied files and recordings as they are.
+  Future<void> saveAs(Clip c) async {
+    final f = await store.formats(c.id);
+    final types = saveTypes(f);
+    if (Native.isPhone) {
+      if (types.isEmpty) return say('These files are on ${c.device}');
+      final t = types.first;
+      final data = Uint8List.fromList(await contentsAs(f, t.ending));
+      if (await Native.saveDocument('${_nameOf(c)}.${t.ending}', t.mime, data)) say('Saved');
+      return;
+    }
+    if (types.isNotEmpty) {
+      final path = await Native.pickSavePath(_nameOf(c), [for (final t in types) ...[t.name, t.ending]]);
+      if (path == null) return;
+      await File(path).writeAsBytes(await contentsAs(f, p.extension(path).replaceFirst('.', '')));
+      return say('Saved ${p.basename(path)}');
+    }
+    final paths = utf8.decode(f['files']!).split('\n').where((x) => x.isNotEmpty).toList();
+    for (final x in paths) {
+      if (await FileSystemEntity.type(x) == FileSystemEntityType.notFound) {
+        return say("${p.basename(x)} isn't in its folder any more");
+      }
+    }
+    if (paths.length == 1 && await FileSystemEntity.isFile(paths[0])) {
+      final ending = p.extension(paths[0]).replaceFirst('.', '');
+      final path = await Native.pickSavePath(
+          p.basename(paths[0]), ending.isEmpty ? [] : ['${ending.toUpperCase()} file', ending]);
+      if (path == null) return;
+      if (!p.equals(path, paths[0])) await File(paths[0]).copy(path);
+      return say('Saved ${p.basename(path)}');
+    }
+    final folder = await Native.pickFolder(p.dirname(paths[0]));
+    if (folder == null) return;
+    await copyInto(paths, folder);
+    say('Saved ${paths.length} ${paths.length == 1 ? 'folder' : 'files'} in ${p.basename(folder)}');
   }
 
   // The window on Windows
@@ -411,6 +482,10 @@ class AppModel extends ChangeNotifier {
   /// The clip that the actions popup is about.
   Clip? actionClip;
   Uint8List? screenshot;
+  Map<String, Object?> _shotArea = {};
+
+  /// The overlay chooses an area to record, not a screenshot.
+  bool overlayRecords = false;
 
   /// A clip that the main window should open in the editor.
   final editRequests = StreamController<Clip>.broadcast();
@@ -432,9 +507,17 @@ class AppModel extends ChangeNotifier {
         await Native.showMain();
         editRequests.add(history.first);
       case Hotkey.screenshot:
-        await takeScreenshot();
+        await takeScreenshot(CaptureArea.area);
       case Hotkey.window:
-        await captureWindow();
+        await takeScreenshot(CaptureArea.window);
+      case Hotkey.screen:
+        await takeScreenshot(CaptureArea.screen);
+      case Hotkey.recordArea:
+        await record(CaptureArea.area);
+      case Hotkey.recordWindow:
+        await record(CaptureArea.window);
+      case Hotkey.recordScreen:
+        await record(CaptureArea.screen);
     }
   }
 
@@ -446,13 +529,32 @@ class AppModel extends ChangeNotifier {
     await Native.closePopup();
   }
 
-  Future<void> takeScreenshot({Duration delay = Duration.zero}) async {
-    if (surface == Surface.capture) return;
-    await Future<void>.delayed(delay);
+  /// With [fromApp], this window was in front only to choose this, so it steps aside.
+  Future<void> takeScreenshot(CaptureArea what, {bool fromApp = false}) async {
+    if (surface != Surface.main) return;
+    if (what == CaptureArea.area) return _showOverlay(records: false);
+    try {
+      if (fromApp) await Native.stepAside();
+      final Uint8List? png;
+      try {
+        png = what == CaptureArea.window ? await Native.captureWindow() : (await Native.capture(overlay: false))?['png'] as Uint8List?;
+      } finally {
+        if (fromApp) await Native.showMain();
+      }
+      if (png != null) await finishShot(png);
+    } on Exception {
+      say(what == CaptureArea.window ? "This window can't be captured" : "The screen can't be captured");
+    }
+  }
+
+  Future<void> _showOverlay({required bool records, bool fromApp = false}) async {
+    _overlayFromApp = fromApp;
     try {
       final shot = await Native.capture();
       if (shot == null) return;
       screenshot = shot['png'] as Uint8List;
+      _shotArea = shot;
+      overlayRecords = records;
       surface = Surface.capture;
       notifyListeners();
       await Native.showOverlay(shot);
@@ -461,18 +563,75 @@ class AppModel extends ChangeNotifier {
     }
   }
 
-  /// Saves a picture of the window in front and puts it on the clipboard.
-  Future<void> captureWindow() async {
+  /// Copies a screenshot, and keeps or saves it as the person set. Returns its clip when it is kept.
+  Future<Clip?> finishShot(Uint8List png, {bool keep = false, bool toFile = false}) async {
+    final how = afterShot;
+    final clip = keep || toFile || how != AfterShot.copy ? store.clip(await store.add({'png': png})) : null;
+    if (!await Native.writeClipboard({'png': png})) say("The screenshot can't be copied");
+    unawaited(playCopySound());
+    if (toFile || how == AfterShot.file) {
+      try {
+        final path = await freePath(shotFolder, datedName('Screenshot', DateTime.now()), 'png');
+        await File(path).writeAsBytes(png);
+        say('Saved ${p.basename(path)}');
+      } on FileSystemException {
+        say("The screenshot can't be saved in $shotFolder");
+      }
+    } else {
+      say('Screenshot copied');
+    }
+    return clip;
+  }
+
+  // Recording
+
+  bool recording = false, _showAfter = false, _overlayFromApp = false;
+
+  /// Starts a recording, or stops the one that runs. [area] is for [CaptureArea.area], in
+  /// pixels from the top left of the overlay.
+  Future<void> record(CaptureArea what, {Rect? area, bool fromApp = false}) async {
+    if (recording) return Native.stopRecording();
+    if (what == CaptureArea.area && area == null) {
+      return surface == Surface.main ? _showOverlay(records: true, fromApp: fromApp) : null;
+    }
     if (surface != Surface.main) return;
     try {
-      final png = await Native.captureWindow();
-      if (png == null) return;
-      await store.add({'png': png});
-      await Native.writeClipboard({'png': png});
-      unawaited(playCopySound());
-      say('Window copied');
+      final path = await freePath(recordingFolder, datedName('Recording', DateTime.now()), 'mp4');
+      recording = await Native.record({
+        'kind': what.name,
+        'path': path,
+        'aside': fromApp || area != null,
+        if (area != null) ...{
+          'left': (_shotArea['left'] as int? ?? 0) + area.left.round(),
+          'top': (_shotArea['top'] as int? ?? 0) + area.top.round(),
+          'width': area.width.round(),
+          'height': area.height.round(),
+        },
+      });
+      _showAfter = fromApp || area != null && _overlayFromApp;
+      if (!recording) say("The recording can't start. Choose a larger area.");
+      notifyListeners();
+    } on FileSystemException {
+      say("Recordings can't be saved in $recordingFolder. Choose a different folder in Settings.");
     } on Exception {
-      say("This window can't be captured");
+      say("The recording can't start");
+    }
+  }
+
+  /// What Windows says when a recording ends.
+  Future<void> recorded(Map<Object?, Object?> m) async {
+    recording = false;
+    notifyListeners();
+    if (m['saved'] != true) return say("The recording failed. Check its folder in Settings.");
+    final path = m['path']! as String, f = {'files': utf8.encode(path)};
+    try {
+      await store.add(f);
+      await Native.writeClipboard(f);
+      unawaited(playCopySound());
+      say(m['whole'] == true ? 'Saved ${p.basename(path)}' : 'The recording stopped early. The first part is saved.');
+      if (_showAfter) await Native.showMain();
+    } on Exception catch (e) {
+      say('$e');
     }
   }
 
@@ -669,6 +828,22 @@ class AppModel extends ChangeNotifier {
     final again = Duration(seconds: 30 << _failures.clamp(0, 5));
     if (_timer?.isActive != true) _scheduleSync(again);
   }
+
+  Timer? _rest;
+
+  /// While Copyleaf waits in the tray, it gives back the memory that only the window needs.
+  void onHide() {
+    if (!Native.isWindows) return;
+    _rest?.cancel();
+    _rest = Timer(const Duration(seconds: 20), () {
+      PaintingBinding.instance.imageCache
+        ..clear()
+        ..clearLiveImages();
+      Native.rest().catchError((Object _) {});
+    });
+  }
+
+  void onShow() => _rest?.cancel();
 
   void onResume() {
     if (Native.isPhone) lan.resume();

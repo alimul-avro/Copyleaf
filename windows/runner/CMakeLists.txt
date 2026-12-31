@@ -11,6 +11,7 @@ add_executable(${BINARY_NAME} WIN32
   "desktop_channel.cpp"
   "flutter_window.cpp"
   "main.cpp"
+  "recorder.cpp"
   "utils.cpp"
   "win32_window.cpp"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
@@ -39,7 +40,7 @@ target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 target_link_libraries(${BINARY_NAME} PRIVATE
-  copyleaf_ocr comdlg32 crypt32 gdi32 ole32 sapi shell32 windowscodecs winmm)
+  copyleaf_ocr comdlg32 crypt32 gdi32 mfplat mfreadwrite mfuuid ole32 sapi shell32 windowscodecs winmm)
 
 # Text recognition uses C++/WinRT, which needs exceptions. The standard settings turn
 # them off, so it is a library of its own.

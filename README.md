@@ -27,7 +27,9 @@ You copy a second thing and the first one is gone. Copyleaf keeps a history of w
 | Light and dark themes, and copy sounds | Yes | Yes |
 | Files | Yes | |
 | Paste menu over other apps | Yes | |
-| Screenshots of an area or the active window | Yes | |
+| Screenshots of an area, the active window or the full screen | Yes | |
+| Screen recording to MP4 video, without sound | Yes | |
+| Save any clip as a file | Yes | Yes |
 | Text recognition in pictures | Yes | |
 
 ### Paste without leaving your app
@@ -36,9 +38,9 @@ Press **Ctrl + Shift + V**, type to search or press a number, and the clip is pa
 
 ![The paste menu in the light and dark themes](docs/images/paste-menu.webp)
 
-### Capture a window
+### Capture the screen
 
-Press **Alt + S** to copy a picture of the window in front, or choose your own keys in Settings.
+Take a screenshot or record a video of an area, the active window or the full screen, from the **Capture** menu or with a shortcut. **Alt + S** copies the window in front. You choose the shortcuts, the folders and what happens to a screenshot once, in Settings.
 
 ### Change text in one step
 

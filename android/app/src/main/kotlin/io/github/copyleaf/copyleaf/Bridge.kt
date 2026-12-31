@@ -206,6 +206,16 @@ class Bridge private constructor(private val context: Context) {
                 @Suppress("DEPRECATION")
                 window().startActivityForResult(open, PICK_SOUND)
             }
+            "saveDocument" -> {
+                window()
+                saving?.success(false)
+                saving = result
+                toSave = call.argument("data")
+                val create = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(call.argument("mime")).putExtra(Intent.EXTRA_TITLE, call.argument<String>("name"))
+                @Suppress("DEPRECATION")
+                window().startActivityForResult(create, SAVE_FILE)
+            }
             "keepRunning" -> {
                 keepRunning(call.arguments as String?)
                 result.success(null)
@@ -332,6 +342,24 @@ class Bridge private constructor(private val context: Context) {
         p.prepareAsync()
     }
 
+    private var saving: MethodChannel.Result? = null
+    private var toSave: ByteArray? = null
+
+    fun placePicked(resultCode: Int, data: Intent?) {
+        val result = saving ?: return
+        val bytes = toSave
+        saving = null
+        toSave = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null || bytes == null) return result.success(false)
+        try {
+            context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) }
+            result.success(true)
+        } catch (e: Exception) {
+            result.error("save", "The file can't be saved there.", null)
+        }
+    }
+
     fun soundPicked(resultCode: Int, data: Intent?) {
         val result = picking ?: return
         picking = null
@@ -386,6 +414,7 @@ class Bridge private constructor(private val context: Context) {
 
     companion object {
         const val PICK_SOUND = 41
+        const val SAVE_FILE = 43
         private const val ASK_NOTIFICATIONS = 42
         private const val SOUND_LIMIT = 4000L
         private const val MAX_SOUND = 5 * 1024 * 1024
