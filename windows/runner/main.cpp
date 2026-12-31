@@ -1,11 +1,13 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
+#include <shellapi.h>
 
 #include <algorithm>
 
 #include "desktop_channel.h"
 #include "flutter_window.h"
+#include "updater.h"
 #include "utils.h"
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
@@ -15,6 +17,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
     CreateAndAttachConsole();
   }
+
+  int argc = 0;
+  wchar_t **argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
+  const bool updated = argv && update::RunIfAsked(argc, argv);
+  ::LocalFree(argv);
+  if (updated) return EXIT_SUCCESS;
 
   // Only one copy runs. A second one shows the first and leaves.
   ::CreateMutexW(nullptr, FALSE, L"Local\\CopyleafApp");

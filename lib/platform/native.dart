@@ -26,6 +26,9 @@ class Native {
   /// The phone joined a Wi-Fi network.
   static void Function()? onNetwork;
 
+  /// Android didn't install the new version.
+  static void Function()? onUpdateFailed;
+
   /// A screen recording ended.
   static void Function(Map<Object?, Object?> result)? onRecorded;
 
@@ -46,6 +49,8 @@ class Native {
             onNetwork?.call();
           case 'disconnect':
             onDisconnect?.call();
+          case 'updateFailed':
+            onUpdateFailed?.call();
           case 'recorded':
             onRecorded?.call(call.arguments as Map<Object?, Object?>);
           case 'received':
@@ -111,6 +116,15 @@ class Native {
   /// Android only. Lets the person choose a place and saves a file there. False when they cancel.
   static Future<bool> saveDocument(String name, String mime, Uint8List data) async =>
       await _call<bool>('saveDocument', {'name': name, 'mime': mime, 'data': data}) ?? false;
+
+  /// Installs a new version from a file (Android) or a folder (Windows). `started`, `ask` when
+  /// the person must allow it first, or `blocked`. Android asks when it must, unless [quiet].
+  static Future<String> applyUpdate(String path, {bool quiet = false}) async =>
+      await _call<String>('applyUpdate', isPhone ? {'path': path, 'quiet': quiet} : path) ?? 'blocked';
+
+  /// Android only.
+  static Future<void> allowUpdates() => _call('allowUpdates');
+  static Future<bool> unmetered() async => !isPhone || (await _call<bool>('unmetered') ?? false);
 
   // Windows only.
   static Future<bool> paste() async => await _call<bool>('paste') ?? false;

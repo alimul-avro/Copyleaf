@@ -14,6 +14,7 @@
 #include "clip_native.h"
 #include "ocr.h"
 #include "resource.h"
+#include "updater.h"
 
 namespace {
 constexpr UINT kTrayMessage = WM_APP + 1;
@@ -639,6 +640,15 @@ void DesktopChannel::Handle(const flutter::MethodCall<Value>& call,
   if (name == "stopRecording") {
     recorder_.Stop();
     return result->Success();
+  }
+  if (name == "applyUpdate" && text) {
+    if (recorder_.running() || !update::Launch(clip::Widen(*text), !::IsWindowVisible(window_))) {
+      return result->Success(Value("blocked"));
+    }
+    result->Success(Value("started"));
+    quitting_ = true;
+    ::PostMessageW(window_, WM_CLOSE, 0, 0);
+    return;
   }
   if (name == "rest") {
     const SIZE_T all = static_cast<SIZE_T>(-1);

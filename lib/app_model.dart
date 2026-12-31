@@ -10,6 +10,8 @@ import 'package:path_provider/path_provider.dart';
 import 'core/html_tools.dart';
 import 'core/save_files.dart';
 import 'core/store.dart';
+import 'core/updates.dart';
+import 'core/version.dart';
 import 'core/vault_crypto.dart';
 import 'platform/native.dart';
 import 'sync/dropbox.dart';
@@ -51,6 +53,8 @@ enum AfterShot {
   const AfterShot(this.label);
   final String label;
 }
+
+enum UpdateStep { idle, checking, current, downloading, ready, ask, failed }
 
 enum SyncPlace { googleDrive, oneDrive, dropbox, webDav, folder }
 
@@ -119,6 +123,7 @@ class AppModel extends ChangeNotifier {
     Native.onDisconnect = disconnectAll;
     Native.onNetwork = lan.resume;
     Native.onRecorded = recorded;
+    Native.onUpdateFailed = _updateFailed;
     await Native.setPaused(paused);
     busyHotkeys = await Native.setHotkeys(hotkeys);
     final first = await Native.ready();
@@ -132,6 +137,7 @@ class AppModel extends ChangeNotifier {
     }
     await _openSync();
     _own = await Native.folders();
+    _startUpdates();
     notifyListeners();
   }
 
@@ -139,6 +145,9 @@ class AppModel extends ChangeNotifier {
   void dispose() {
     _timer?.cancel();
     _rest?.cancel();
+    _updates?.cancel();
+    _quiet?.cancel();
+    updater.close();
     _sub.cancel();
     messages.close();
     asks.close();
@@ -829,10 +838,131 @@ class AppModel extends ChangeNotifier {
     if (_timer?.isActive != true) _scheduleSync(again);
   }
 
+  // Updates
+
+  Updater updater = Updater();
+  UpdateStep updateStep = UpdateStep.idle;
+  double updatePart = 0;
+  String? updateVersion, updateProblem;
+  String? _updatePath;
+  Timer? _updates, _quiet;
+  bool _hidden = false;
+
+  bool get autoUpdate => _settings['autoUpdate'] as bool? ?? true;
+  set autoUpdate(bool v) {
+    _settings['autoUpdate'] = v;
+    _save();
+    if (v) unawaited(_updateRound());
+  }
+
+  Directory get _updateFolder => Directory(p.join(_dir.path, 'update'));
+
+  void _startUpdates() {
+    if (testNetwork || !Native.supported) return;
+    // Late enough to not slow the start. The hourly look costs nothing: it compares two times.
+    _updates = Timer(const Duration(minutes: 1), () async {
+      if (_settings['updateTried'] == appVersion && await _updateFolder.exists()) {
+        await _updateFolder.delete(recursive: true).catchError((Object _) => _updateFolder);
+      }
+      await _updateRound();
+      _updates = Timer.periodic(const Duration(hours: 1), (_) => _updateRound());
+    });
+  }
+
+  Future<void> _updateRound() async {
+    if (!autoUpdate || testNetwork) return;
+    if (updateStep == UpdateStep.ready || updateStep == UpdateStep.ask) return _updateQuietly();
+    final now = DateTime.now().millisecondsSinceEpoch, last = _settings['updateCheck'] as int? ?? 0;
+    // A clock that was set back must not stop the checks.
+    if ((now - last).abs() < const Duration(hours: 23).inMilliseconds) return;
+    if (!await Native.unmetered()) return;
+    await checkForUpdate(byHand: false);
+    if (updateStep == UpdateStep.ready) await _updateQuietly();
+  }
+
+  /// Looks for a new version and downloads it.
+  Future<void> checkForUpdate({bool byHand = true}) async {
+    if (updateStep == UpdateStep.checking || updateStep == UpdateStep.downloading) return;
+    void step(UpdateStep s) {
+      updateStep = s;
+      notifyListeners();
+    }
+
+    updateProblem = null;
+    step(UpdateStep.checking);
+    try {
+      final u = await updater.check(phone: Native.isPhone);
+      _settings['updateCheck'] = DateTime.now().millisecondsSinceEpoch;
+      _save();
+      if (u == null) {
+        // Also removes what the last update left.
+        if (await _updateFolder.exists()) await _updateFolder.delete(recursive: true).catchError((Object _) => _updateFolder);
+        return step(UpdateStep.current);
+      }
+      updateVersion = u.version;
+      updatePart = 0;
+      step(UpdateStep.downloading);
+      final file = await updater.download(u, _updateFolder, onProgress: (x) {
+        if (x - updatePart < 0.01) return;
+        updatePart = x;
+        notifyListeners();
+      });
+      _updatePath = Native.isPhone ? file.path : await Updater.unpack(file);
+      step(UpdateStep.ready);
+    } on Exception catch (e) {
+      updateProblem = e is UpdateError ? e.message : "The update can't be saved on this device.";
+      step(byHand ? UpdateStep.failed : UpdateStep.idle);
+    }
+  }
+
+  /// Installs the downloaded version now. On Windows, Copyleaf closes and opens again.
+  Future<void> installUpdate({bool quiet = false}) async {
+    final path = _updatePath;
+    if (path == null || recording || surface != Surface.main) return;
+    // Saved first, because this program ends when it works.
+    _settings['updateTried'] = updateVersion;
+    _save();
+    await _writing;
+    final r = await Native.applyUpdate(path, quiet: quiet);
+    if (r == 'ask') {
+      updateStep = UpdateStep.ask;
+      _settings.remove('updateTried');
+      _save();
+    }
+    if (r == 'blocked') _updateFailed();
+    notifyListeners();
+  }
+
+  /// Installs it while nobody uses Copyleaf. Tries each version once, so that a problem
+  /// can't make it restart again and again.
+  Future<void> _updateQuietly() async {
+    if (!autoUpdate || !_hidden || recording || surface != Surface.main || _updatePath == null) return;
+    if (_settings['updateTried'] == updateVersion) return;
+    await installUpdate(quiet: true);
+  }
+
+  void _updateFailed() {
+    updateStep = UpdateStep.failed;
+    updateProblem = "Version $updateVersion can't be installed here. Download it instead.";
+    notifyListeners();
+  }
+
+  bool _told = false;
+  void _nowHidden(bool v) {
+    _hidden = v;
+    if (!v && !_told && (updateStep == UpdateStep.ready || updateStep == UpdateStep.ask)) {
+      _told = true;
+      say('Version $updateVersion is ready. Open Settings to install it.');
+    }
+    _quiet?.cancel();
+    if (v && _updatePath != null) _quiet = Timer(Duration(seconds: Native.isPhone ? 5 : 120), _updateQuietly);
+  }
+
   Timer? _rest;
 
   /// While Copyleaf waits in the tray, it gives back the memory that only the window needs.
   void onHide() {
+    _nowHidden(true);
     if (!Native.isWindows) return;
     _rest?.cancel();
     _rest = Timer(const Duration(seconds: 20), () {
@@ -843,10 +973,16 @@ class AppModel extends ChangeNotifier {
     });
   }
 
-  void onShow() => _rest?.cancel();
+  void onShow() {
+    _nowHidden(false);
+    _rest?.cancel();
+  }
 
   void onResume() {
-    if (Native.isPhone) lan.resume();
+    if (Native.isPhone) {
+      lan.resume();
+      unawaited(_updateRound());
+    }
     _scheduleSync(Duration.zero);
   }
 

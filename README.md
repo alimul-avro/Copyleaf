@@ -30,6 +30,7 @@ You copy a second thing and the first one is gone. Copyleaf keeps a history of w
 | Screenshots of an area, the active window or the full screen | Yes | |
 | Screen recording to MP4 video, without sound | Yes | |
 | Save any clip as a file | Yes | Yes |
+| Updates by itself | Yes | Yes, after you allow it once |
 | Text recognition in pictures | Yes | |
 
 ### Paste without leaving your app
@@ -83,7 +84,7 @@ You can also sync through WebDAV storage such as Koofr or Nextcloud, or a folder
 
 ## Privacy
 
-Clips are encrypted on the device, and the key is protected by Windows (DPAPI) or by the Android Keystore. Copyleaf has no server and sends no statistics. Translate and web search open your browser, and only when you choose them.
+Clips are encrypted on the device, and the key is protected by Windows (DPAPI) or by the Android Keystore. Copyleaf has no server and sends no statistics. Once a day it asks GitHub for a new version, which you can turn off in Settings. It installs only versions signed by this project. Translate and web search open your browser, and only when you choose them.
 
 ## Build it
 

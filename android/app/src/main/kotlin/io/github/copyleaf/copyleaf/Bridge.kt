@@ -71,6 +71,8 @@ class Bridge private constructor(private val context: Context) {
         engine.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
     }
 
+    fun updateFailed() = channel.invokeMethod("updateFailed", null)
+
     fun disconnect() = channel.invokeMethod("disconnect", null)
 
     // The connection in the background
@@ -224,6 +226,18 @@ class Bridge private constructor(private val context: Context) {
                 askNotifications()
                 result.success(null)
             }
+            "applyUpdate" -> result.success(
+                Updates.install(context, File(call.argument<String>("path")!!), call.argument<Boolean>("quiet") == true)
+            )
+            "allowUpdates" -> {
+                window().startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+                )
+                result.success(null)
+            }
+            "unmetered" -> result.success(
+                !context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+            )
             "batterySaved" -> result.success(batterySaved())
             "askBattery" -> {
                 askBattery()

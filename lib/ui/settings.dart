@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart' hide Clip, View;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app_model.dart';
+import '../core/updates.dart';
+import '../core/version.dart';
 import '../core/store.dart';
 import '../platform/native.dart';
 import '../sync/lan_sync.dart';
@@ -202,6 +204,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           if (mounted) setState(() => _autostart = now);
                         })),
               ]),
+            const _UpdateSection(),
             if (Native.isPhone)
               const _Section('Save faster', [
                 _Row('Quick tile', 'Add the Copyleaf tile to your quick settings, then save from any app with one tap.', SizedBox(),
@@ -211,14 +214,47 @@ class _SettingsPageState extends State<SettingsPage> {
             const SizedBox(height: 24),
             Row(spacing: 10, children: [
               const LeafMark(size: 22),
-              Expanded(child: Text('Copyleaf 0.2.0, open source under the MIT license', style: TextStyle(fontSize: 13, color: c.muted))),
+              Expanded(child: Text('Copyleaf $appVersion, open source under the MIT license', style: TextStyle(fontSize: 13, color: c.muted))),
               TextButton(
-                  onPressed: () => showLicensePage(context: context, applicationName: 'Copyleaf', applicationVersion: '0.2.0'),
+                  onPressed: () => showLicensePage(context: context, applicationName: 'Copyleaf', applicationVersion: appVersion),
                   child: const Text('Licenses')),
             ]),
           ]),
         ),
       ),
+    ]);
+  }
+}
+
+class _UpdateSection extends StatelessWidget {
+  const _UpdateSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppScope.of(context), v = m.updateVersion;
+    final (note, name, run) = switch (m.updateStep) {
+      UpdateStep.idle => (null, 'Check now', m.checkForUpdate),
+      UpdateStep.checking => ('Looking for a new version', 'Check now', null),
+      UpdateStep.current => ('This is the newest version.', 'Check now', m.checkForUpdate),
+      UpdateStep.downloading => ('Downloading version $v, ${(m.updatePart * 100).round()}%', 'Check now', null),
+      UpdateStep.ready => ('Version $v is ready.', Native.isPhone ? 'Install' : 'Restart to update', m.installUpdate),
+      UpdateStep.ask => ('Allow Copyleaf to install its updates, then come back.', 'Allow', () async {
+          await Native.allowUpdates();
+          m.updateStep = UpdateStep.ready;
+        }),
+      UpdateStep.failed => (m.updateProblem, 'Open downloads', () async {
+          await launchUrl(Uri.parse(releasesPage), mode: LaunchMode.externalApplication);
+          m.updateStep = UpdateStep.idle;
+        }),
+    };
+    return _Section('Updates', [
+      _Row(
+          'Update automatically',
+          'Asks GitHub for a new version once a day${Native.isPhone ? ', on Wi-Fi only,' : ''} and installs it while you aren\'t using Copyleaf.',
+          Switch(value: m.autoUpdate, onChanged: (v) => m.autoUpdate = v)),
+      _Row('Version $appVersion', note,
+          OutlinedButton(onPressed: run == null ? null : () => attempt(context, run), child: Text(name)),
+          noteColor: m.updateStep == UpdateStep.failed ? Theme.of(context).colorScheme.error : null),
     ]);
   }
 }
