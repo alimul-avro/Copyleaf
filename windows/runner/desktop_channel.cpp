@@ -19,6 +19,7 @@
 namespace {
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kRecorded = WM_APP + 2;
+constexpr UINT kBubbleClick = WM_APP + 3;
 constexpr UINT_PTR kClipboardTimer = 101;
 constexpr UINT_PTR kUncloakTimer = 102;
 constexpr UINT_PTR kSoundTimer = 103;
@@ -318,11 +319,12 @@ std::optional<LRESULT> DesktopChannel::HandleMessage(UINT message,
     case kRecorded:
       Recorded(wparam);
       return 0;
+    case kBubbleClick:
+      if (notified_.empty() || !ShowInFolder(notified_)) ShowMain();
+      return 0;
     case kTrayMessage:
       if (LOWORD(lparam) == WM_LBUTTONUP) {
         ShowMain();
-      } else if (LOWORD(lparam) == NIN_BALLOONUSERCLICK) {
-        if (!notified_.empty()) ShowInFolder(notified_);
       } else if (LOWORD(lparam) == WM_RBUTTONUP) {
         TrayMenu();
       }
@@ -513,23 +515,6 @@ void DesktopChannel::Recorded(WPARAM outcome) {
                        {Value("saved"), Value(outcome != rec::kFailed)},
                        {Value("whole"), Value(outcome == rec::kSaved)},
                    }));
-  notified_ = outcome == rec::kFailed ? L"" : path;
-  Notify(outcome == rec::kFailed ? L"The recording failed" : L"Recording saved",
-         outcome == rec::kFailed
-             ? L"Check the folder for recordings in Settings."
-             : path.substr(path.find_last_of(L"\\/") + 1));
-}
-
-void DesktopChannel::Notify(const std::wstring& title, const std::wstring& text) {
-  NOTIFYICONDATAW n = {};
-  n.cbSize = sizeof(n);
-  n.hWnd = window_;
-  n.uID = kTrayId;
-  n.uFlags = NIF_INFO;
-  n.dwInfoFlags = NIIF_NONE | NIIF_NOSOUND;
-  ::wcsncpy_s(n.szInfoTitle, title.c_str(), _TRUNCATE);
-  ::wcsncpy_s(n.szInfo, text.c_str(), _TRUNCATE);
-  ::Shell_NotifyIconW(NIM_MODIFY, &n);
 }
 
 void DesktopChannel::SetHotkeys(const EncodableList& keys, Result* result) {
@@ -698,10 +683,22 @@ void DesktopChannel::Handle(const flutter::MethodCall<Value>& call,
     if (!ok) return result->Error("key", "Windows can't open the key.");
     return result->Success(Value(std::move(out)));
   }
-  if (name == "recognizeText" && bytes) {
+  if (name == "notify" && map) {
+    notified_ = clip::Widen(Arg<std::string>(*map, "path", ""));
+    bubble_.Show(window_, kBubbleClick,
+                 clip::Widen(Arg<std::string>(*map, "title", "")),
+                 clip::Widen(Arg<std::string>(*map, "text", "")), dark_);
+    return result->Success();
+  }
+  if (name == "recognizeText" && map) {
     // Runs on a worker thread and answers on this one.
     std::shared_ptr<Result> shared = std::move(result);
-    ocr::Recognize(*bytes, [shared](bool ok, const std::string& s) {
+    RECT area;
+    area.left = Arg<int>(*map, "left", 0);
+    area.top = Arg<int>(*map, "top", 0);
+    area.right = area.left + Arg<int>(*map, "width", 0);
+    area.bottom = area.top + Arg<int>(*map, "height", 0);
+    ocr::Recognize(Arg<std::vector<uint8_t>>(*map, "png", {}), area, [shared](bool ok, const std::string& s) {
       if (ok) {
         shared->Success(Value(s));
       } else {
@@ -750,6 +747,7 @@ void DesktopChannel::Handle(const flutter::MethodCall<Value>& call,
     return result->Success();
   }
   if (name == "setDark" && flag) {
+    dark_ = *flag;
     SetDwm(window_, kDarkBar, *flag);
     return result->Success();
   }

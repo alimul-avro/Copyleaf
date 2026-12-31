@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart' hide Clip, View;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -43,6 +44,9 @@ enum CopySound {
 
 /// What a screenshot or a recording shows.
 enum CaptureArea { area, window, screen }
+
+/// What the area that the person marks on the screen is for.
+enum OverlayUse { shot, record, text }
 
 /// What happens to a screenshot.
 enum AfterShot {
@@ -262,6 +266,27 @@ class AppModel extends ChangeNotifier {
     _save();
   }
 
+  /// Small notes near the clock for everything that is copied, captured or received.
+  bool get bubbles => _settings['bubbles'] as bool? ?? true;
+  set bubbles(bool v) {
+    _settings['bubbles'] = v;
+    _save();
+    if (v) _bubble('Notifications are on', 'They look like this.');
+  }
+
+  void _bubble(String title, String text, {String path = ''}) {
+    if (bubbles) unawaited(Native.notify(title, text, path: path).catchError((Object _) {}));
+  }
+
+  void _bubbleFor(Clip c, [String? title]) => _bubble(
+      title ??
+          switch (c.kind) {
+            ClipKind.image => 'Picture copied',
+            ClipKind.files => 'Files copied',
+            _ => 'Copied',
+          },
+      c.kind == ClipKind.image ? 'Ready to paste' : c.preview);
+
   Map<String, String> _own = {};
   String _folder(String setting, String own) =>
       _settings[setting] as String? ?? p.join(_own[own] ?? _dir.path, 'Copyleaf');
@@ -309,7 +334,10 @@ class AppModel extends ChangeNotifier {
     try {
       do {
         _again = false;
-        if (await saveClipboard()) unawaited(playCopySound());
+        if (await saveClipboard() case final c?) {
+          unawaited(playCopySound());
+          _bubbleFor(c);
+        }
       } while (_again);
     } on Exception catch (e) {
       debugPrint('capture: $e');
@@ -318,12 +346,11 @@ class AppModel extends ChangeNotifier {
     }
   }
 
-  /// Saves what is on the clipboard now. Returns false when there is nothing to save.
-  Future<bool> saveClipboard() async {
+  /// Saves what is on the clipboard now. Returns null when there is nothing to save.
+  Future<Clip?> saveClipboard() async {
     final f = await Native.readClipboard();
-    if (f.isEmpty) return false;
-    await store.add(applyFormatting(f, formatting));
-    return true;
+    if (f.isEmpty) return null;
+    return store.clip(await store.add(applyFormatting(f, formatting)));
   }
 
   static Formats applyFormatting(Formats f, Formatting how) {
@@ -368,7 +395,7 @@ class AppModel extends ChangeNotifier {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) break;
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
-    final saved = await saveClipboard();
+    final saved = await saveClipboard() != null;
     if (saved) unawaited(playCopySound());
     say(saved ? 'Saved' : 'There is nothing on the clipboard to save');
   }
@@ -399,6 +426,7 @@ class AppModel extends ChangeNotifier {
       }
       unawaited(playCopySound());
       say('Copied');
+      _bubbleFor(c);
     } on Exception catch (e) {
       say('$e');
     }
@@ -493,8 +521,7 @@ class AppModel extends ChangeNotifier {
   Uint8List? screenshot;
   Map<String, Object?> _shotArea = {};
 
-  /// The overlay chooses an area to record, not a screenshot.
-  bool overlayRecords = false;
+  OverlayUse overlayFor = OverlayUse.shot;
 
   /// A clip that the main window should open in the editor.
   final editRequests = StreamController<Clip>.broadcast();
@@ -521,6 +548,8 @@ class AppModel extends ChangeNotifier {
         await takeScreenshot(CaptureArea.window);
       case Hotkey.screen:
         await takeScreenshot(CaptureArea.screen);
+      case Hotkey.extract:
+        await extractFromScreen();
       case Hotkey.recordArea:
         await record(CaptureArea.area);
       case Hotkey.recordWindow:
@@ -541,7 +570,7 @@ class AppModel extends ChangeNotifier {
   /// With [fromApp], this window was in front only to choose this, so it steps aside.
   Future<void> takeScreenshot(CaptureArea what, {bool fromApp = false}) async {
     if (surface != Surface.main) return;
-    if (what == CaptureArea.area) return _showOverlay(records: false);
+    if (what == CaptureArea.area) return _showOverlay(OverlayUse.shot);
     try {
       if (fromApp) await Native.stepAside();
       final Uint8List? png;
@@ -556,14 +585,14 @@ class AppModel extends ChangeNotifier {
     }
   }
 
-  Future<void> _showOverlay({required bool records, bool fromApp = false}) async {
+  Future<void> _showOverlay(OverlayUse use, {bool fromApp = false}) async {
     _overlayFromApp = fromApp;
     try {
       final shot = await Native.capture();
       if (shot == null) return;
       screenshot = shot['png'] as Uint8List;
       _shotArea = shot;
-      overlayRecords = records;
+      overlayFor = use;
       surface = Surface.capture;
       notifyListeners();
       await Native.showOverlay(shot);
@@ -583,13 +612,35 @@ class AppModel extends ChangeNotifier {
         final path = await freePath(shotFolder, datedName('Screenshot', DateTime.now()), 'png');
         await File(path).writeAsBytes(png);
         say('Saved ${p.basename(path)}');
+        _bubble('Screenshot copied and saved', p.basename(path), path: path);
       } on FileSystemException {
         say("The screenshot can't be saved in $shotFolder");
       }
     } else {
       say('Screenshot copied');
+      _bubble('Screenshot copied', 'Ready to paste');
     }
     return clip;
+  }
+
+  /// Lets the person mark an area, and copies the text in it.
+  Future<void> extractFromScreen() async => surface == Surface.main ? _showOverlay(OverlayUse.text) : null;
+
+  Future<void> extractText(Uint8List png, [Rect? area]) async {
+    try {
+      final text = await Native.recognizeText(png, area);
+      if (text == null) return;
+      final f = textClip(text);
+      await store.add(f);
+      if (!await Native.writeClipboard(f)) return say("The text can't be copied");
+      unawaited(playCopySound());
+      say('Text copied');
+      _bubble('Text copied', text);
+    } on PlatformException catch (e) {
+      final why = e.message ?? "The text in this picture can't be read.";
+      say(why);
+      _bubble('No text copied', why);
+    }
   }
 
   // Recording
@@ -601,7 +652,7 @@ class AppModel extends ChangeNotifier {
   Future<void> record(CaptureArea what, {Rect? area, bool fromApp = false}) async {
     if (recording) return Native.stopRecording();
     if (what == CaptureArea.area && area == null) {
-      return surface == Surface.main ? _showOverlay(records: true, fromApp: fromApp) : null;
+      return surface == Surface.main ? _showOverlay(OverlayUse.record, fromApp: fromApp) : null;
     }
     if (surface != Surface.main) return;
     try {
@@ -631,13 +682,17 @@ class AppModel extends ChangeNotifier {
   Future<void> recorded(Map<Object?, Object?> m) async {
     recording = false;
     notifyListeners();
-    if (m['saved'] != true) return say("The recording failed. Check its folder in Settings.");
+    if (m['saved'] != true) {
+      _bubble('The recording failed', 'Check its folder in Settings.');
+      return say('The recording failed. Check its folder in Settings.');
+    }
     final path = m['path']! as String, f = {'files': utf8.encode(path)};
     try {
       await store.add(f);
       await Native.writeClipboard(f);
       unawaited(playCopySound());
       say(m['whole'] == true ? 'Saved ${p.basename(path)}' : 'The recording stopped early. The first part is saved.');
+      _bubble(m['whole'] == true ? 'Recording saved' : 'The recording stopped early', p.basename(path), path: path);
       if (_showAfter) await Native.showMain();
     } on Exception catch (e) {
       say('$e');
@@ -721,7 +776,10 @@ class AppModel extends ChangeNotifier {
     // Old clips also arrive, when a device joins or was away. The clocks may differ a little.
     if ((DateTime.now().millisecondsSinceEpoch - c.created).abs() > 60000) return;
     try {
-      if (await Native.writeClipboard(await _prepared(c, PasteAs.normal))) say('Copied from ${c.device}');
+      if (await Native.writeClipboard(await _prepared(c, PasteAs.normal))) {
+        say('Copied from ${c.device}');
+        _bubbleFor(c, 'Copied from ${c.device}');
+      }
     } on Exception catch (e) {
       debugPrint('arrival: $e');
     }

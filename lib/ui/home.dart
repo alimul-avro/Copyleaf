@@ -219,6 +219,7 @@ class _HomeState extends State<Home> {
         item('Area', Icons.crop_free, Hotkey.screenshot, () => shoot(CaptureArea.area)),
         item('Active window', Icons.web_asset, Hotkey.window, () => shoot(CaptureArea.window)),
         item('Full screen', Icons.desktop_windows_outlined, Hotkey.screen, () => shoot(CaptureArea.screen)),
+        item('Extract text', Icons.document_scanner_outlined, Hotkey.extract, m.extractFromScreen),
         const Divider(height: 12),
         title('Record video'),
         item('Area', Icons.crop_free, Hotkey.recordArea, () => record(CaptureArea.area)),

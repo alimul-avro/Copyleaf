@@ -237,6 +237,10 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
     _done = true;
     final ratio = MediaQuery.devicePixelRatioOf(context);
     final r = area == null ? null : Rect.fromLTRB(area.left * ratio, area.top * ratio, area.right * ratio, area.bottom * ratio);
+    if (then == 'text') {
+      await model.closePopup();
+      return model.extractText(png, r);
+    }
     if (then == 'record') {
       await model.closePopup();
       return model.record(r == null ? CaptureArea.screen : CaptureArea.area, area: r);
@@ -244,12 +248,6 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
     await model.closePopup();
     try {
       final out = r == null ? png : await _cut(png, r.left.round(), r.top.round(), r.width.round(), r.height.round());
-      if (then == 'text') {
-        await model.store.add({'png': out});
-        final s = await Native.recognizeText(out);
-        if (s != null) await model.addResult(textClip(s));
-        return;
-      }
       final clip = await model.finishShot(out, keep: then == 'edit', toFile: then == 'file');
       if (then == 'edit' && clip != null) {
         await Native.showMain();
@@ -279,7 +277,12 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
     final png = AppScope.of(context).screenshot, r = _rect, c = Leaf.dark;
     if (png == null) return const SizedBox();
     final ratio = MediaQuery.devicePixelRatioOf(context), size = MediaQuery.sizeOf(context);
-    final records = AppScope.of(context).overlayRecords, first = records ? 'record' : 'copy';
+    final use = AppScope.of(context).overlayFor;
+    final (first, purpose) = switch (use) {
+      OverlayUse.shot => ('copy', ''),
+      OverlayUse.record => ('record', ' to record'),
+      OverlayUse.text => ('text', ' with text'),
+    };
     final marked = r != null && r.width > 3 && r.height > 3;
     return CallbackShortcuts(
       bindings: {
@@ -307,6 +310,11 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
                 _to = null;
               }),
               onPanUpdate: (d) => setState(() => _to = d.localPosition),
+              // Text needs no choice after the area.
+              onPanEnd: (_) {
+                final a = _rect;
+                if (use == OverlayUse.text && a != null && a.width > 3 && a.height > 3) _finish(a, 'text');
+              },
               child: CustomPaint(painter: _ShadePainter(r, c.accent)),
             ),
             if (_from == null || !marked)
@@ -314,7 +322,7 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
                 left: 0,
                 right: 0,
                 top: 40,
-                child: Center(child: _panel(c, Text('Drag to choose an area${records ? ' to record' : ''}. Press Enter for the full screen, or Esc to cancel.'))),
+                child: Center(child: _panel(c, Text('Drag to choose an area$purpose. Press Enter for the full screen, or Esc to cancel.'))),
               ),
             if (r != null)
               Positioned(
@@ -322,14 +330,14 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
                 top: r.top > 30 ? r.top - 30 : r.top + 4,
                 child: _panel(c, Text('${(r.width * ratio).round()} × ${(r.height * ratio).round()}', style: mono.copyWith(color: c.text))),
               ),
-            if (marked)
+            if (marked && use != OverlayUse.text)
               Positioned(
-                left: r.left.clamp(8, math.max(8, size.width - (records ? 180 : 540))),
+                left: r.left.clamp(8, math.max(8, size.width - (use == OverlayUse.shot ? 540 : 180))),
                 top: r.bottom + 60 < size.height ? r.bottom + 8 : math.max(8, r.bottom - 60),
                 child: _panel(
                     c,
                     Row(mainAxisSize: MainAxisSize.min, children: [
-                      for (final (name, icon, then) in records
+                      for (final (name, icon, then) in use == OverlayUse.record
                           ? const [('Record (Enter)', Icons.fiber_manual_record, 'record')]
                           : const [
                               ('Copy (Enter)', Icons.copy, 'copy'),

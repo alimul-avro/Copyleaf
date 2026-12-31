@@ -158,7 +158,20 @@ class Native {
   static Future<Uint8List?> captureWindow() async => isWindows ? _channel.invokeMethod<Uint8List>('captureWindow') : null;
   static Future<void> showOverlay(Map<String, Object?> area) =>
       _call('showOverlay', {for (final k in ['left', 'top', 'width', 'height']) k: area[k]});
-  static Future<String?> recognizeText(Uint8List png) => _call<String>('recognizeText', png);
+  /// Reads the text in a picture, or in an area of it in pixels.
+  static Future<String?> recognizeText(Uint8List png, [Rect? area]) => _call<String>('recognizeText', {
+        'png': png,
+        if (area != null) ...{
+          'left': area.left.round(),
+          'top': area.top.round(),
+          'width': area.width.round(),
+          'height': area.height.round(),
+        },
+      });
+
+  /// A bubble near the clock. Choosing it shows [path] in its folder, or opens Copyleaf.
+  static Future<void> notify(String title, String text, {String path = ''}) =>
+      _call('notify', {'title': title, 'text': text, 'path': path});
   static Future<bool> openFile(String path) async => await _call<bool>('openFile', path) ?? false;
   static Future<bool> autostart() async => isWindows && (await _call<bool>('autostart') ?? false);
   static Future<void> setAutostart(bool on) => _call('setAutostart', on);
@@ -187,7 +200,7 @@ class Hotkey {
 
   static const alt = 1, ctrl = 2, shift = 4, win = 8;
   static const pasteMenu = 1, actions = 2, screenshot = 3, edit = 4, window = 5, screen = 6;
-  static const recordArea = 7, recordWindow = 8, recordScreen = 9;
+  static const recordArea = 7, recordWindow = 8, recordScreen = 9, extract = 10;
 
   static const defaults = [
     Hotkey(pasteMenu, 'Open the paste menu', ctrl | shift, 0x56),
@@ -195,6 +208,7 @@ class Hotkey {
     Hotkey(screenshot, 'Screenshot of an area', 0, 0x2c),
     Hotkey(window, 'Screenshot of the active window', alt, 0x53),
     Hotkey(screen, 'Screenshot of the full screen', alt | shift, 0x53),
+    Hotkey(extract, 'Extract text from the screen', alt | shift, 0x54),
     Hotkey(recordArea, 'Record an area, or stop', alt | shift, 0x52),
     Hotkey(recordWindow, 'Record the active window, or stop', alt | shift, 0x57),
     Hotkey(recordScreen, 'Record the full screen, or stop', alt | shift, 0x46),

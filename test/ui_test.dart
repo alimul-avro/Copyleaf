@@ -11,6 +11,7 @@ import 'package:copyleaf/main.dart';
 import 'package:copyleaf/platform/native.dart';
 import 'package:copyleaf/sync/lan_sync.dart';
 import 'package:copyleaf/ui/popups.dart';
+import 'package:copyleaf/ui/settings.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -322,6 +323,64 @@ void main() {
     await shoot(t, 'pc-recording-light');
     await t.runAsync(() => m.saveAs(clip));
     expect(File('${folder.path}/Mine.mp4').readAsStringSync(), 'video');
+  });
+
+  testWidgets('Text from the screen is copied, with a bubble that can be turned off', (t) async {
+    final m = await start(t, phone: false, clips: false);
+    final pic = img.encodePng(img.Image(width: 1920, height: 1200));
+    final calls = fakeWindows({
+      'capture': {'png': pic, 'left': 0, 'top': 0, 'width': 1920, 'height': 1200},
+      'recognizeText': 'Room 204',
+    });
+    Iterable<MethodCall> bubbles() => calls.where((c) => c.method == 'notify');
+    Future<void> mark() async {
+      await t.runAsync(m.extractFromScreen);
+      await settle(t);
+      await t.dragFrom(const Offset(100, 100), const Offset(200, 50));
+      await settle(t);
+    }
+
+    await mark();
+    final area = calls.singleWhere((c) => c.method == 'recognizeText').arguments as Map;
+    expect(area['width'], closeTo(200 * t.view.devicePixelRatio, 45));
+    expect(m.store.list(const HistoryView()).single.preview, 'Room 204');
+    expect((calls.lastWhere((c) => c.method == 'writeClipboard').arguments as Map)['text'], utf8.encode('Room 204'));
+    expect((bubbles().single.arguments as Map)['text'], 'Room 204');
+    expect(m.surface, Surface.main);
+
+    m.bubbles = false;
+    calls.clear();
+    await mark();
+    expect(calls.any((c) => c.method == 'recognizeText'), true);
+    expect(bubbles(), isEmpty);
+  });
+
+  testWidgets('Every setting has a tip', (t) async {
+    final m = await start(t, phone: false);
+    expect([for (final k in m.hotkeys) if (settingTips[k.name] == null) k.name], isEmpty);
+    await t.tap(find.text('Settings'));
+    await settle(t);
+    await shoot(t, 'pc-settings-light');
+    final theme = find.byIcon(Icons.info_outline).at(1);
+    await t.tap(theme);
+    await settle(t);
+    expect(find.textContaining('Light or dark colors'), findsOneWidget);
+    await shoot(t, 'pc-tip-light');
+    await t.tapAt(const Offset(500, 5));
+    await settle(t);
+    // Every button and switch on both pages belongs to a row with a tip.
+    for (final page in ['settings', 'sync']) {
+      if (page == 'sync') {
+        await t.tap(find.text('Set up').first);
+        await settle(t);
+      }
+      final list = t.widget<ListView>(find.byType(ListView).last);
+      expect(list, isNotNull);
+      final rows = find.byWidgetPredicate((w) => '${w.runtimeType}' == '_Row', skipOffstage: false);
+      final tips = find.byWidgetPredicate((w) => '${w.runtimeType}' == 'Tip', skipOffstage: false);
+      expect(rows.evaluate().length, greaterThan(8));
+      expect(tips.evaluate().length, rows.evaluate().length);
+    }
   });
 
   testWidgets('The capture menu has every choice', (t) async {

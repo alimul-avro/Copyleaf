@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "bubble.h"
 #include "recorder.h"
 
 // Connects the app to Windows: clipboard, shortcuts, tray icon and the three shapes of
@@ -49,7 +50,6 @@ class DesktopChannel {
   HWND StepAside();
   bool Record(const flutter::EncodableMap& what);
   void Recorded(WPARAM outcome);
-  void Notify(const std::wstring& title, const std::wstring& text);
 
   static void CALLBACK OnForeground(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG,
                                     DWORD, DWORD);
@@ -78,7 +78,9 @@ class DesktopChannel {
   bool quitting_ = false;
   rec::Recorder recorder_;
   rec::Controls controls_;
-  std::wstring notified_;  // The file that the last notification was about.
+  Bubble bubble_;
+  std::wstring notified_;  // The file that the last bubble was about.
+  bool dark_ = false;
 };
 
 #endif  // RUNNER_DESKTOP_CHANNEL_H_

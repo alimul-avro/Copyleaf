@@ -5,9 +5,9 @@ import 'package:material_ui/material_ui.dart' hide Clip, View;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app_model.dart';
+import '../core/store.dart';
 import '../core/updates.dart';
 import '../core/version.dart';
-import '../core/store.dart';
 import '../platform/native.dart';
 import '../sync/lan_sync.dart';
 import '../sync/oauth.dart';
@@ -43,12 +43,15 @@ class _Section extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row(this.title, this.note, this.control, {this.icon, this.noteColor});
+  const _Row(this.title, this.note, this.control, {this.icon, this.noteColor, this.tip});
   final String title;
   final String? note;
   final Widget control;
   final IconData? icon;
   final Color? noteColor;
+
+  /// A short explanation. Without it, the one in [settingTips] for this title.
+  final String? tip;
 
   @override
   Widget build(BuildContext context) {
@@ -59,7 +62,10 @@ class _Row extends StatelessWidget {
         if (icon != null) Icon(icon, size: 21, color: c.accent),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+            Row(children: [
+              Flexible(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w600))),
+              if (tip ?? settingTips[title] case final t?) Tip(t, about: title),
+            ]),
             if (note != null) Text(note!, style: TextStyle(fontSize: 13, color: noteColor ?? c.muted)),
           ]),
         ),
@@ -68,6 +74,77 @@ class _Row extends StatelessWidget {
     );
   }
 }
+
+/// A small icon that explains a setting: point at it, or tap it.
+class Tip extends StatelessWidget {
+  const Tip(this.text, {super.key, required this.about});
+  final String text, about;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Leaf.of(context);
+    return Tooltip(
+      message: text,
+      triggerMode: TooltipTriggerMode.tap,
+      showDuration: const Duration(seconds: 12),
+      preferBelow: true,
+      constraints: const BoxConstraints(maxWidth: 300),
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: c.text, borderRadius: BorderRadius.circular(8)),
+      textStyle: TextStyle(fontFamily: 'Instrument Sans', fontSize: 13, height: 1.4, color: c.bg),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 8, vertical: Native.isPhone ? 6 : 1),
+        child: Icon(Icons.info_outline, size: 17, color: c.muted, semanticLabel: 'About $about'),
+      ),
+    );
+  }
+}
+
+/// What each setting does, in plain words. By the title of its row.
+const settingTips = {
+  'Sync is on': 'Sync keeps the same clips on your PCs and phones. Copy on one, paste on the other.',
+  'Sync is off': 'Sync keeps the same clips on your PCs and phones. Copy on one, paste on the other. Choose Set up to connect them.',
+  'Theme': 'Light or dark colors. "Same as the device" follows what you chose for Windows or Android.',
+  'Save what I copy': 'On: everything you copy is kept in Copyleaf, so you can use it again later. Off: copying works as usual, but nothing is kept.',
+  'Keep in history': 'How many clips Copyleaf remembers. When it is full, the oldest one goes. Pin a clip or move it to a folder to keep it for good.',
+  'Formatting': 'Formatting is bold, colors, links and fonts. Keep saves text as it looks. Simplify keeps only basics such as bold and links. Remove saves plain text.',
+  'Copy sound': 'A short sound tells you that something was copied. Choose Off for silence, or your own sound file.',
+  'Clear history': 'Empties the list of clips to start fresh. Pinned clips and clips in folders are not touched.',
+  'After a screenshot': '"Copy and keep" lets you paste it and find it later. "Only copy" lets you paste it once and keeps nothing. The last choice also puts a picture file in your folder.',
+  'Show notifications': 'A small bubble near the clock shows what was just copied, captured or received. It goes away by itself. Choose it to open Copyleaf or the file.',
+  'Folder for screenshots': 'Where picture files go when you save a screenshot. Choose any folder, also on another drive.',
+  'Folder for recordings': 'Where your screen videos go. Videos can be large, so choose a drive with enough space.',
+  'Open the paste menu': 'Opens a small list of your clips where you type. Choose one to paste it there.',
+  'Actions for the latest clip': 'Opens what you can do with the clip you copied last, such as change case, translate or save it.',
+  'Screenshot of an area': 'Drag over a part of the screen to take a picture of it.',
+  'Screenshot of the active window': 'Takes a picture of only the window you are using now.',
+  'Screenshot of the full screen': 'Takes a picture of everything on your screens.',
+  'Extract text from the screen': 'Drag over text that you can\'t select, such as in a picture or video. Copyleaf reads it and copies it as normal text.',
+  'Record an area, or stop': 'Drag over a part of the screen to record it as a video. Press the same keys again to stop.',
+  'Record the active window, or stop': 'Records only the window you are using now. Press the same keys again to stop.',
+  'Record the full screen, or stop': 'Records the whole screen that your mouse is on. Press the same keys again to stop.',
+  'Edit the latest clip': 'Opens the clip you copied last, so you can change its text or draw on its picture.',
+  'Start with Windows': 'Copyleaf opens by itself when you turn on the PC and waits near the clock, so nothing you copy is missed.',
+  'Update automatically': 'New versions add features and fix problems. Copyleaf installs them by itself while you aren\'t using it. Your clips and settings stay.',
+  'Quick tile': 'Swipe down from the top of the screen, choose the pencil to edit the tiles, and drag Copyleaf in. Then one tap saves what you copied.',
+  'Share menu': 'In another app, choose Share and then Copyleaf. The text or picture is saved here.',
+  'Let devices find this PC': 'Your phone and other PCs on the same network can see this PC by its name. Nobody connects until you choose Allow here.',
+  'Copy new clips here': 'What you copy on another device is ready to paste here at once. Off: it only appears in the list.',
+  "Phone doesn't find this PC?": 'Some networks hide devices from each other. Show a code here and scan it with Copyleaf on your phone.',
+  "PC doesn't appear?": 'Some networks hide devices from each other. Scan the code that Copyleaf shows on your PC.',
+  'Join another PC by code': 'On the other PC, choose Show code and copy its text. Paste it here to connect the two PCs.',
+  'Looking for your PC': 'Your PC appears here by itself when Copyleaf is open on both and they use the same Wi-Fi.',
+  'Looking for other PCs': 'Other PCs appear here by themselves when Copyleaf is open on both and they use the same network.',
+  'Stay connected with the screen off': 'Phones stop apps to save battery. Allow this, so clips from your PC arrive while the phone is in your pocket.',
+  'Google Drive': 'Uses your Google account to sync when your devices are on different networks.',
+  'Koofr': 'A free online storage. Good for syncing when your devices are on different networks.',
+  'OneDrive': 'Uses your Microsoft account to sync when your devices are on different networks.',
+  'Dropbox': 'Uses your Dropbox account to sync when your devices are on different networks.',
+  'Other WebDAV': 'For people who already have an online storage that supports WebDAV, such as Nextcloud.',
+  'Folder': 'For people who already sync a folder with another program. Copyleaf puts its encrypted files there.',
+  'Always encrypted': 'Your clips are scrambled with a key that only your devices have. Nobody else can read them on the way.',
+};
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -168,6 +245,8 @@ class _SettingsPageState extends State<SettingsPage> {
               _Section('Screenshots and recordings', [
                 _Row('After a screenshot', 'Applies to all three kinds.',
                     _choice(m.afterShot, {for (final a in AfterShot.values) a: a.label}, (v) => m.afterShot = v)),
+                _Row('Show notifications', 'A bubble near the clock when something is copied.',
+                    Switch(value: m.bubbles, onChanged: (v) => m.bubbles = v)),
                 _Row('Folder for screenshots', m.shotFolder,
                     OutlinedButton(onPressed: () => attempt(context, m.chooseShotFolder), child: const Text('Change'))),
                 _Row('Folder for recordings', m.recordingFolder,
@@ -254,6 +333,7 @@ class _UpdateSection extends StatelessWidget {
           Switch(value: m.autoUpdate, onChanged: (v) => m.autoUpdate = v)),
       _Row('Version $appVersion', note,
           OutlinedButton(onPressed: run == null ? null : () => attempt(context, run), child: Text(name)),
+          tip: 'The version of Copyleaf you use now. Check now looks for a newer one.',
           noteColor: m.updateStep == UpdateStep.failed ? Theme.of(context).colorScheme.error : null),
     ]);
   }
@@ -445,6 +525,7 @@ class SyncPage extends StatelessWidget {
                             },
                             icon: const Icon(Icons.delete_outline, size: 20)),
                       ]),
+                      tip: 'This device shares its clips with yours. Disconnect stops that until you choose Connect again. The bin forgets the device.',
                       icon: d.isPhone ? Icons.smartphone : Icons.desktop_windows_outlined,
                       noteColor: d.connected ? c.accent : null),
                 LookAround(
@@ -452,6 +533,7 @@ class SyncPage extends StatelessWidget {
                           for (final p in found)
                             _Row(p.name, 'Found on this network',
                                 FilledButton(onPressed: () => askToJoin(context, p), child: const Text('Connect')),
+                                tip: 'Copyleaf is open on this PC. Choose Connect, check that both show the same number, and allow it on both.',
                                 icon: Icons.desktop_windows_outlined),
                           if (found.isEmpty && !m.lan.devices.any((d) => d.isHub))
                             _Row(Native.isPhone ? 'Looking for your PC' : 'Looking for other PCs',
