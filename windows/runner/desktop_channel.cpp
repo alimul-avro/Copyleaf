@@ -697,6 +697,9 @@ void DesktopChannel::Handle(const flutter::MethodCall<Value>& call,
     ::PostMessageW(window_, WM_CLOSE, 0, 0);
     return;
   }
+  if (name == "hidden") {
+    return result->Success(Value(!::IsWindowVisible(window_)));
+  }
   if (name == "rest") {
     const SIZE_T all = static_cast<SIZE_T>(-1);
     ::SetProcessWorkingSetSize(::GetCurrentProcess(), all, all);

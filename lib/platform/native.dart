@@ -162,6 +162,9 @@ class Native {
   static Future<bool> record(Map<String, Object?> what) async => await _call<bool>('record', what) ?? false;
   /// Gives memory back to Windows that isn't in use now.
   static Future<void> rest() => _call('rest');
+
+  /// Whether Copyleaf waits in the tray. Flutter itself doesn't notice a start without a window.
+  static Future<bool> hidden() async => isWindows && (await _call<bool>('hidden') ?? false);
   static Future<void> stopRecording() => _call('stopRecording');
 
   /// The person's own folders for `pictures` and `videos`.

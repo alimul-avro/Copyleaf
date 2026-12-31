@@ -142,6 +142,8 @@ class AppModel extends ChangeNotifier {
     await _openSync();
     _own = await Native.folders();
     _startUpdates();
+    // Started with Windows, without a window.
+    if (await Native.hidden().catchError((Object _) => false)) onHide();
     notifyListeners();
   }
 
@@ -1034,8 +1036,9 @@ class AppModel extends ChangeNotifier {
   /// Installs it while nobody uses Copyleaf. Tries each version once, so that a problem
   /// can't make it restart again and again.
   Future<void> _updateQuietly() async {
-    if (!autoUpdate || !_hidden || recording || surface != Surface.main || _updatePath == null) return;
+    if (!autoUpdate || recording || surface != Surface.main || _updatePath == null) return;
     if (_settings['updateTried'] == updateVersion) return;
+    if (!(Native.isWindows ? await Native.hidden() : _hidden)) return;
     await installUpdate(quiet: true);
   }
 
