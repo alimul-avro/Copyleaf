@@ -38,6 +38,8 @@ bool EncodePng(const Pixels& pixels, Bytes* png);
 bool DecodeImage(const Bytes& data, Pixels* out);
 // The whole desktop across all monitors. `area` is its position.
 bool CaptureScreen(RECT* area, Bytes* png);
+// What the screen shows inside the frame of `window`, without its shadow.
+bool CaptureWindow(HWND window, Bytes* png);
 
 // Encrypts for the signed-in Windows user.
 bool Protect(const Bytes& in, Bytes* out);

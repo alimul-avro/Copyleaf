@@ -1,5 +1,6 @@
 #include "clip_native.h"
 
+#include <dwmapi.h>
 #include <objbase.h>
 #include <sapi.h>
 #include <shellapi.h>
@@ -389,14 +390,21 @@ bool DecodeImage(const Bytes& data, Pixels* out) {
       nullptr, w * 4, static_cast<UINT>(out->bgra.size()), out->bgra.data()));
 }
 
-bool CaptureScreen(RECT* area, Bytes* png) {
+namespace {
+RECT VirtualScreen() {
+  RECT r;
+  r.left = ::GetSystemMetrics(SM_XVIRTUALSCREEN);
+  r.top = ::GetSystemMetrics(SM_YVIRTUALSCREEN);
+  r.right = r.left + ::GetSystemMetrics(SM_CXVIRTUALSCREEN);
+  r.bottom = r.top + ::GetSystemMetrics(SM_CYVIRTUALSCREEN);
+  return r;
+}
+
+bool CaptureArea(const RECT& area, Bytes* png) {
   Pixels px;
-  area->left = ::GetSystemMetrics(SM_XVIRTUALSCREEN);
-  area->top = ::GetSystemMetrics(SM_YVIRTUALSCREEN);
-  px.width = ::GetSystemMetrics(SM_CXVIRTUALSCREEN);
-  px.height = ::GetSystemMetrics(SM_CYVIRTUALSCREEN);
-  area->right = area->left + px.width;
-  area->bottom = area->top + px.height;
+  px.width = area.right - area.left;
+  px.height = area.bottom - area.top;
+  if (px.width <= 0 || px.height <= 0) return false;
   BITMAPINFO bi = {};
   bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
   bi.bmiHeader.biWidth = px.width;
@@ -411,7 +419,7 @@ bool CaptureScreen(RECT* area, Bytes* png) {
   bool ok = false;
   if (bmp && bits) {
     HGDIOBJ old = ::SelectObject(mem, bmp);
-    ok = ::BitBlt(mem, 0, 0, px.width, px.height, screen, area->left, area->top,
+    ok = ::BitBlt(mem, 0, 0, px.width, px.height, screen, area.left, area.top,
                   SRCCOPY | CAPTUREBLT) != 0;
     ::GdiFlush();
     const auto* p = static_cast<const uint8_t*>(bits);
@@ -424,6 +432,27 @@ bool CaptureScreen(RECT* area, Bytes* png) {
   if (!ok) return false;
   for (size_t i = 3; i < px.bgra.size(); i += 4) px.bgra[i] = 255;
   return EncodePng(px, png);
+}
+}  // namespace
+
+bool CaptureScreen(RECT* area, Bytes* png) {
+  *area = VirtualScreen();
+  return CaptureArea(*area, png);
+}
+
+bool CaptureWindow(HWND window, Bytes* png) {
+  window = ::GetAncestor(window, GA_ROOT);
+  if (!window || ::IsIconic(window)) return false;
+  // GetWindowRect would include the invisible edges for resizing.
+  RECT frame;
+  if (FAILED(::DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &frame,
+                                     sizeof(frame))) &&
+      !::GetWindowRect(window, &frame)) {
+    return false;
+  }
+  const RECT screen = VirtualScreen();
+  RECT area;
+  return ::IntersectRect(&area, &frame, &screen) && CaptureArea(area, png);
 }
 
 namespace {

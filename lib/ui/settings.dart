@@ -7,8 +7,10 @@ import 'package:url_launcher/url_launcher.dart';
 import '../app_model.dart';
 import '../core/store.dart';
 import '../platform/native.dart';
+import '../sync/lan_sync.dart';
 import '../sync/oauth.dart';
 import 'common.dart';
+import 'pairing.dart';
 import 'theme.dart';
 
 /// A title and a panel of rows.
@@ -101,11 +103,11 @@ class _SettingsPageState extends State<SettingsPage> {
             const Text('Settings', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
             _Section('Phone and PC', [
               _Row(
-                  m.syncOn ? 'Sync is on' : 'Sync is off',
-                  m.syncOn ? syncStatus(m) : 'Send clips between your phone and PC, encrypted, through free storage.',
+                  m.anySync ? 'Sync is on' : 'Sync is off',
+                  m.anySync ? syncStatus(m) : 'Send clips between your phone and PC, encrypted, over your Wi-Fi or free storage.',
                   FilledButton(
                       onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SyncPage())),
-                      child: Text(m.syncOn ? 'Manage' : 'Set up')),
+                      child: Text(m.anySync ? 'Manage' : 'Set up')),
                   icon: Icons.cloud_outlined),
             ]),
             _Section('Look', [
@@ -200,9 +202,9 @@ class _SettingsPageState extends State<SettingsPage> {
             const SizedBox(height: 24),
             Row(spacing: 10, children: [
               const LeafMark(size: 22),
-              Expanded(child: Text('Copyleaf 0.1.0, open source under the MIT license', style: TextStyle(fontSize: 13, color: c.muted))),
+              Expanded(child: Text('Copyleaf 0.2.0, open source under the MIT license', style: TextStyle(fontSize: 13, color: c.muted))),
               TextButton(
-                  onPressed: () => showLicensePage(context: context, applicationName: 'Copyleaf', applicationVersion: '0.1.0'),
+                  onPressed: () => showLicensePage(context: context, applicationName: 'Copyleaf', applicationVersion: '0.2.0'),
                   child: const Text('Licenses')),
             ]),
           ]),
@@ -277,10 +279,63 @@ String placeName(SyncPlace? p) => switch (p) {
       null => '',
     };
 
+String lanStatus(LanDevice d) => d.connected
+    ? 'Connected, in real time'
+    : d.off
+        ? 'Disconnected'
+    : d.offThere
+        ? 'Disconnected on ${d.name}'
+    : d.rejected
+        ? 'Removed on the PC. Connect it again.'
+        : d.lastSeen == null
+            ? 'Not connected now'
+            : 'Last connected ${ago(d.lastSeen!.millisecondsSinceEpoch)}';
+
 String syncStatus(AppModel m) {
+  if (!m.syncOn && m.lan.devices.isNotEmpty) {
+    final on = m.lan.devices.where((d) => d.connected).map((d) => d.name).join(', ');
+    return on.isEmpty ? 'Waiting for your other devices on this network' : 'Connected to $on';
+  }
   if (m.syncError case final e?) return e;
   final t = m.lastSync;
   return t == null ? 'Syncing now' : 'Synced ${ago(t.millisecondsSinceEpoch)}';
+}
+
+/// Shown while Android may stop the connection to save battery.
+class _BatteryRow extends StatefulWidget {
+  const _BatteryRow();
+  @override
+  State<_BatteryRow> createState() => _BatteryRowState();
+}
+
+class _BatteryRowState extends State<_BatteryRow> {
+  bool _saved = false;
+  late final AppLifecycleListener _life;
+
+  @override
+  void initState() {
+    super.initState();
+    _life = AppLifecycleListener(onResume: _check);
+    _check();
+  }
+
+  @override
+  void dispose() {
+    _life.dispose();
+    super.dispose();
+  }
+
+  Future<void> _check() async {
+    final v = await Native.batterySaved();
+    if (mounted) setState(() => _saved = v);
+  }
+
+  @override
+  Widget build(BuildContext context) => !_saved
+      ? const SizedBox()
+      : _Row('Stay connected with the screen off', 'Your phone may end the connection to save battery.',
+          TextButton(onPressed: () => attempt(context, Native.askBattery), child: const Text('Allow')),
+          icon: Icons.battery_saver_outlined);
 }
 
 class SyncPage extends StatelessWidget {
@@ -309,7 +364,7 @@ class SyncPage extends StatelessWidget {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(
                         !m.syncOn
-                            ? 'Keep your phone and PC in step'
+                            ? 'Keep your devices in step'
                             : bad
                                 ? "Sync isn't working"
                                 : m.syncing || m.lastSync == null
@@ -321,13 +376,63 @@ class SyncPage extends StatelessWidget {
                             ? bad
                                 ? m.syncError!
                                 : '${m.store.list(const EverythingView()).length} clips, in ${placeName(m.syncPlace)}'
-                            : 'Choose the same storage and sync password on both devices.',
+                            : 'Connect them over your network, through free storage, or both.',
                         style: TextStyle(color: bad ? Theme.of(context).colorScheme.error : c.muted)),
                   ]),
                 ),
                 if (m.syncOn) IconButton(tooltip: 'Sync now', onPressed: m.syncing ? null : m.syncNow, icon: const Icon(Icons.sync)),
               ]),
-              _Section('Free storage you already have', [
+              _Section('Real time, on the same network', [
+                for (final d in m.lan.devices)
+                  _Row(
+                      d.name,
+                      lanStatus(d),
+                      Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (!d.rejected)
+                          TextButton(onPressed: () => m.lan.setOff(d, !d.off), child: Text(d.off ? 'Connect' : 'Disconnect')),
+                        IconButton(
+                            tooltip: 'Remove ${d.name}',
+                            onPressed: () async {
+                              if (await confirm(context, 'Remove ${d.name}?',
+                                  'Both devices keep the clips they have. To connect again, you allow it on both.', 'Remove')) {
+                                await m.lan.remove(d);
+                              }
+                            },
+                            icon: const Icon(Icons.delete_outline, size: 20)),
+                      ]),
+                      icon: d.isPhone ? Icons.smartphone : Icons.desktop_windows_outlined,
+                      noteColor: d.connected ? c.accent : null),
+                LookAround(
+                    builder: (context, found) => Column(children: [
+                          for (final p in found)
+                            _Row(p.name, 'Found on this network',
+                                FilledButton(onPressed: () => askToJoin(context, p), child: const Text('Connect')),
+                                icon: Icons.desktop_windows_outlined),
+                          if (found.isEmpty && !m.lan.devices.any((d) => d.isHub))
+                            _Row(Native.isPhone ? 'Looking for your PC' : 'Looking for other PCs',
+                                'Open Copyleaf on it, on the same Wi-Fi or network.', const SizedBox(),
+                                icon: Icons.wifi_find),
+                          if (Native.isPhone && m.lan.devices.any((d) => d.isHub)) const _BatteryRow(),
+                        ])),
+                if (Native.isPhone) ...[
+                  _Row("PC doesn't appear?", 'On the PC, open Sync and choose Show code.',
+                      TextButton(onPressed: () => joinDevice(context), child: const Text('Scan a code')),
+                      icon: Icons.qr_code_scanner),
+                ] else ...[
+                  _Row('Let devices find this PC', 'You still allow each new one. If Windows asks about the firewall, choose Allow.',
+                      Switch(value: m.findable, onChanged: (v) => m.findable = v),
+                      icon: Icons.wifi_tethering),
+                  _Row("Phone doesn't find this PC?", 'Show a code for it to scan, or copy the code for another PC.',
+                      TextButton(onPressed: () => showPairingCode(context), child: const Text('Show code')),
+                      icon: Icons.qr_code_2),
+                  _Row('Join another PC by code', 'Paste the code that the other PC shows.',
+                      TextButton(onPressed: () => joinDevice(context), child: const Text('Join')), icon: Icons.add_link),
+                ],
+                _Row('Copy new clips here', 'Puts a clip from another device on this clipboard, ready to paste.',
+                    Switch(value: m.copyArrivals, onChanged: (v) => m.copyArrivals = v),
+                    icon: Icons.content_paste_go),
+              ]),
+              _Section('Through free storage, from anywhere', [
                 _place(context, m, SyncPlace.googleDrive, 'Google Drive', 'Up to 15 GB free, with your Google account',
                     service: OAuthService.google),
                 _place(context, m, SyncPlace.webDav, 'Koofr', 'Up to 10 GB free, with an app password', url: koofrUrl),
@@ -344,7 +449,7 @@ class SyncPage extends StatelessWidget {
                         icon: phone ? Icons.smartphone : Icons.desktop_windows_outlined),
                 ]),
               const _Section('Privacy', [
-                _Row('Always encrypted', 'Clips are locked with your sync password before they leave this device.', SizedBox(),
+                _Row('Always encrypted', 'Clips are locked before they leave this device, on your network and in the cloud.', SizedBox(),
                     icon: Icons.lock_outline),
               ]),
             ]),
@@ -509,7 +614,7 @@ class _ConnectState extends State<_Connect> {
               Center(child: SelectableText(code.userCode, style: mono.copyWith(fontSize: 26, fontWeight: FontWeight.w600))),
               FilledButton.icon(
                   onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: code.userCode));
+                    await Native.writeClipboard(textClip(code.userCode));
                     await launchUrl(code.url, mode: LaunchMode.externalApplication);
                   },
                   icon: const Icon(Icons.open_in_new, size: 18),

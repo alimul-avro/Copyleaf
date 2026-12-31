@@ -470,6 +470,14 @@ void DesktopChannel::Handle(const flutter::MethodCall<Value>& call,
         {Value("height"), Value(static_cast<int>(area.bottom - area.top))},
     }));
   }
+  if (name == "captureWindow") {
+    clip::Bytes png;
+    HWND front = ::GetForegroundWindow();
+    if (!front || !clip::CaptureWindow(front, &png)) {
+      return result->Error("capture", "This window can't be captured.");
+    }
+    return result->Success(Value(std::move(png)));
+  }
   if (name == "showOverlay" && map) {
     RECT r;
     r.left = Arg<int>(*map, "left", 0);

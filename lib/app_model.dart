@@ -13,6 +13,7 @@ import 'core/vault_crypto.dart';
 import 'platform/native.dart';
 import 'sync/dropbox.dart';
 import 'sync/google_drive.dart';
+import 'sync/lan_sync.dart';
 import 'sync/onedrive.dart';
 import 'sync/remote.dart';
 import 'sync/sync_engine.dart';
@@ -43,7 +44,12 @@ enum SyncPlace { googleDrive, oneDrive, dropbox, webDav, folder }
 enum Surface { main, pasteMenu, actions, capture }
 
 class AppModel extends ChangeNotifier {
-  AppModel(this.store, this._dir, this._settings) {
+  AppModel(this.store, this._dir, this._settings, {this.testNetwork = false})
+      : lan = LanSync(store, (s) => store.setSecret('lan', s), localOnly: testNetwork, port: testNetwork ? 0 : LanSync.defaultPort) {
+    lan
+      ..onChange = _lanChanged
+      ..onAsk = _asked
+      ..onNewClip = _arrived;
     _sub = store.changes.listen((_) {
       _scheduleSync(const Duration(seconds: 4));
       notifyListeners();
@@ -52,6 +58,7 @@ class AppModel extends ChangeNotifier {
   }
 
   final Store store;
+  final bool testNetwork;
   final Directory _dir;
   final Map<String, dynamic> _settings;
   late final StreamSubscription<void> _sub;
@@ -95,10 +102,19 @@ class AppModel extends ChangeNotifier {
     Native.onHotkey = _hotkey;
     Native.onPopupLost = closePopup;
     Native.onReceived = _received;
+    Native.onDisconnect = disconnectAll;
+    Native.onNetwork = lan.resume;
     await Native.setPaused(paused);
     busyHotkeys = await Native.setHotkeys(hotkeys);
     final first = await Native.ready();
     if (first != null) _received(first);
+    try {
+      await lan.open(await store.secret('lan'));
+      if (findable) await lan.setFindable(true);
+      _lanChanged();
+    } on Exception catch (e) {
+      debugPrint('lan: $e');
+    }
     await _openSync();
   }
 
@@ -107,7 +123,9 @@ class AppModel extends ChangeNotifier {
     _timer?.cancel();
     _sub.cancel();
     messages.close();
+    asks.close();
     _remote?.close();
+    lan.close();
     store.close();
     super.dispose();
   }
@@ -415,6 +433,8 @@ class AppModel extends ChangeNotifier {
         editRequests.add(history.first);
       case Hotkey.screenshot:
         await takeScreenshot();
+      case Hotkey.window:
+        await captureWindow();
     }
   }
 
@@ -441,7 +461,103 @@ class AppModel extends ChangeNotifier {
     }
   }
 
+  /// Saves a picture of the window in front and puts it on the clipboard.
+  Future<void> captureWindow() async {
+    if (surface != Surface.main) return;
+    try {
+      final png = await Native.captureWindow();
+      if (png == null) return;
+      await store.add({'png': png});
+      await Native.writeClipboard({'png': png});
+      unawaited(playCopySound());
+      say('Window copied');
+    } on Exception {
+      say("This window can't be captured");
+    }
+  }
+
   // Sync
+
+  /// Real-time sync with devices on the same network.
+  final LanSync lan;
+
+  /// Puts a new clip from another device on this clipboard, ready to paste.
+  bool get copyArrivals => _settings['copyArrivals'] as bool? ?? true;
+  set copyArrivals(bool v) {
+    _settings['copyArrivals'] = v;
+    _save();
+  }
+
+  /// First connections that wait for this person.
+  final asks = StreamController<LanAsk>.broadcast();
+
+  Future<void> _asked(LanAsk ask) async {
+    await Native.showMain();
+    if (!asks.isClosed) asks.add(ask);
+  }
+
+  /// Lets phones and other PCs find this PC.
+  bool get findable => !Native.isPhone && (_settings['findable'] as bool? ?? true);
+  set findable(bool v) {
+    _settings['findable'] = v;
+    unawaited(lan.setFindable(v).catchError((Object _) => say("Copyleaf can't use the network here.")));
+    _save();
+  }
+
+  /// PCs on this network that this device hasn't joined.
+  List<LanPlace> nearby = [];
+  bool _looking = false;
+  Future<void> lookAround() async {
+    if (_looking || testNetwork) return;
+    _looking = true;
+    try {
+      final now = await lan.nearby();
+      if (now.map((p) => p.id).join() != nearby.map((p) => p.id).join()) {
+        nearby = now;
+        notifyListeners();
+      } else {
+        nearby = now;
+      }
+    } finally {
+      _looking = false;
+    }
+  }
+
+  Iterable<LanDevice> get _hubs => lan.devices.where((d) => d.isHub && !d.off && !d.rejected);
+
+  String? _runningFor = ''; // Not null, so that the first answer always reaches Android.
+  void _lanChanged() {
+    notifyListeners();
+    if (!Native.isPhone) return;
+    final on = _hubs.where((d) => d.connected).map((d) => d.name).join(', ');
+    final text = _hubs.isEmpty
+        ? null
+        : on.isEmpty
+            ? 'Looking for ${_hubs.map((d) => d.name).join(', ')}'
+            : 'Connected to $on';
+    if (text == _runningFor) return;
+    _runningFor = text;
+    unawaited(Native.keepRunning(text).catchError((Object e) => debugPrint('background: $e')));
+  }
+
+  /// Until the person connects again.
+  Future<void> disconnectAll() async {
+    for (final d in _hubs.toList()) {
+      await lan.setOff(d, true);
+    }
+  }
+
+  Future<void> _arrived(String id) async {
+    final c = store.clip(id);
+    if (!copyArrivals || c == null || c.folder != null) return;
+    // Old clips also arrive, when a device joins or was away. The clocks may differ a little.
+    if ((DateTime.now().millisecondsSinceEpoch - c.created).abs() > 60000) return;
+    try {
+      if (await Native.writeClipboard(await _prepared(c, PasteAs.normal))) say('Copied from ${c.device}');
+    } on Exception catch (e) {
+      debugPrint('arrival: $e');
+    }
+  }
 
   SyncEngine? _engine;
   Remote? _remote;
@@ -450,6 +566,7 @@ class AppModel extends ChangeNotifier {
   DateTime? lastSync;
   String? syncError;
   bool get syncOn => _engine != null;
+  bool get anySync => syncOn || lan.devices.isNotEmpty;
 
   Future<void> _openSync() async {
     final raw = await store.secret('sync');
@@ -553,11 +670,16 @@ class AppModel extends ChangeNotifier {
     if (_timer?.isActive != true) _scheduleSync(again);
   }
 
-  void onResume() => _scheduleSync(Duration.zero);
+  void onResume() {
+    if (Native.isPhone) lan.resume();
+    _scheduleSync(Duration.zero);
+  }
 
-  /// Android stops background work, so the timer has no use there.
+  /// Without a connected PC, Android stops background work.
   void onPause() {
-    if (Native.isPhone) _timer?.cancel();
+    if (!Native.isPhone) return;
+    _timer?.cancel();
+    if (_hubs.isEmpty) lan.pause();
   }
 }
 

@@ -6,10 +6,12 @@ import 'package:material_ui/material_ui.dart' hide Clip, View;
 import '../app_model.dart';
 import '../core/store.dart';
 import '../platform/native.dart';
+import '../sync/lan_sync.dart';
 import 'actions.dart';
 import 'common.dart';
 import 'editors.dart';
 import 'folders.dart';
+import 'pairing.dart';
 import 'settings.dart';
 import 'theme.dart';
 import 'timeline.dart';
@@ -28,6 +30,7 @@ class _HomeState extends State<Home> {
   final _folder = <_Place, String>{};
   final _search = FocusNode();
   late final StreamSubscription<Clip> _edits;
+  late final StreamSubscription<LanAsk> _asks;
 
   @override
   void initState() {
@@ -35,11 +38,19 @@ class _HomeState extends State<Home> {
     _edits = AppScope.read(context).editRequests.stream.listen((c) {
       if (mounted) openEditor(context, AppScope.read(context), c);
     });
+    _asks = AppScope.read(context).asks.stream.listen((ask) {
+      if (!mounted) return ask.refuse();
+      showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => AskDialog(ask, onAnswer: (yes) => yes ? ask.allow() : ask.refuse()));
+    });
   }
 
   @override
   void dispose() {
     _edits.cancel();
+    _asks.cancel();
     _search.dispose();
     super.dispose();
   }
@@ -229,7 +240,10 @@ class _HomeState extends State<Home> {
         onMenu: (x) => showActions(context, x),
         empty: _empty(v, m));
     final body = switch (_place) {
-      _Place.clips => pane(const HistoryView(), header: _SaveBanner(onSave: () => attempt(context, m.saveFromPhone))),
+      _Place.clips => pane(const HistoryView(), header: Column(children: [
+            _SaveBanner(onSave: () => attempt(context, m.saveFromPhone)),
+            if (!m.lan.devices.any((d) => d.isHub)) const _NearbyBanner(),
+          ])),
       _Place.pinned => pane(const PinnedView()),
       _Place.settings => const SettingsPage(),
       _ => Column(children: [
@@ -263,9 +277,11 @@ class _HomeState extends State<Home> {
               ]),
               actions: [
                 IconButton(
-                    tooltip: m.syncOn ? syncStatus(m) : 'Set up sync',
+                    tooltip: m.anySync ? syncStatus(m) : 'Set up sync',
                     onPressed: () => _openSync(context),
-                    icon: Icon(!m.syncOn
+                    icon: Icon(m.lan.devices.any((d) => d.connected)
+                        ? Icons.cloud_done_outlined
+                        : !m.syncOn
                         ? Icons.cloud_off_outlined
                         : m.syncError != null
                             ? Icons.cloud_off
@@ -305,7 +321,7 @@ class _SaveBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = Leaf.of(context), sync = AppScope.of(context).syncOn;
+    final c = Leaf.of(context), sync = AppScope.of(context).anySync;
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 4, 16, 14),
       padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
@@ -324,6 +340,38 @@ class _SaveBanner extends StatelessWidget {
             child: const Text('Save')),
       ]),
     );
+  }
+}
+
+/// Offers to connect to a PC as soon as one is found.
+class _NearbyBanner extends StatefulWidget {
+  const _NearbyBanner();
+  @override
+  State<_NearbyBanner> createState() => _NearbyBannerState();
+}
+
+class _NearbyBannerState extends State<_NearbyBanner> {
+  static bool _hidden = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_hidden) return const SizedBox();
+    final c = Leaf.of(context);
+    return LookAround(builder: (context, found) {
+      final pc = found.firstOrNull;
+      if (pc == null) return const SizedBox();
+      return Container(
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+        padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
+        decoration: BoxDecoration(color: c.panel, borderRadius: BorderRadius.circular(12)),
+        child: Row(spacing: 12, children: [
+          Icon(Icons.desktop_windows_outlined, color: c.accent, size: 20),
+          Expanded(child: Text('${pc.name} is nearby', style: const TextStyle(fontWeight: FontWeight.w600))),
+          TextButton(onPressed: () => askToJoin(context, pc), child: const Text('Connect')),
+          IconButton(tooltip: 'Not now', onPressed: () => setState(() => _hidden = true), icon: const Icon(Icons.close, size: 18)),
+        ]),
+      );
+    });
   }
 }
 
@@ -359,15 +407,20 @@ class _DevicesCard extends StatelessWidget {
           else
             const SizedBox(height: 40),
         ]),
-        if (m.syncOn) ...[
+        for (final d in m.lan.devices.take(4))
+          row(d.isPhone ? Icons.smartphone : Icons.desktop_windows_outlined, d.name, lanStatus(d), d.connected),
+        if (m.lan.devices.isNotEmpty && !m.syncOn)
+          TextButton(onPressed: onOpen, child: const Text('Manage devices'))
+        else if (m.syncOn) ...[
           row(Icons.desktop_windows_outlined, 'This PC', syncStatus(m), m.syncError == null && m.lastSync != null),
-          row(Icons.smartphone, phone?.device ?? 'Phone', phone == null ? 'Nothing received yet' : 'Last clip ${ago(phone.created)}', phone != null),
+          if (m.lan.devices.isEmpty)
+            row(Icons.smartphone, phone?.device ?? 'Phone', phone == null ? 'Nothing received yet' : 'Last clip ${ago(phone.created)}', phone != null),
           const SizedBox(height: 6),
           Text('Encrypted, stored in ${placeName(m.syncPlace)}', style: TextStyle(fontSize: 12, color: c.muted)),
         ] else ...[
           Padding(
               padding: const EdgeInsets.only(right: 8, bottom: 10),
-              child: Text('Get your clips on your phone too, encrypted, through free storage.', style: TextStyle(color: c.muted))),
+              child: Text('Get your clips on your phone too, in real time over Wi-Fi or through free storage.', style: TextStyle(color: c.muted))),
           OutlinedButton(onPressed: onOpen, child: const Text('Set up sync')),
         ],
       ]),

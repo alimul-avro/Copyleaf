@@ -600,6 +600,10 @@ class Store {
           'c${r['id']}': r['updated'] as int,
       };
 
+  /// Whether this device ever had this clip or folder.
+  bool hasRecord(String key) =>
+      _db.select('SELECT 1 FROM ${key[0] == 'f' ? 'folders' : 'clips'} WHERE id=?', [key.substring(1)]).isNotEmpty;
+
   /// Packs a record for another device. Clips of protected folders keep the folder's own
   /// encryption, so a device can pass them on without knowing the password.
   Future<SyncRecord?> exportRecord(String key) async {

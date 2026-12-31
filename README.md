@@ -5,14 +5,14 @@
 
 ![Copyleaf on Windows, and on an Android phone in dark mode](docs/images/overview.webp)
 
-You copy a second thing and the first one is gone. Copyleaf keeps a history of what you copy, finds any clip as you type, and can move clips between your phone and PC, encrypted with a password that only you know. It needs no account, shows no ads and collects no statistics.
+You copy a second thing and the first one is gone. Copyleaf keeps a history of what you copy, finds any clip as you type, and keeps your PCs and phones in step over your own Wi-Fi, encrypted and without a cloud. It needs no account, shows no ads and collects no statistics.
 
 ## Who it's for
 
 - **Writers and students:** keep quotes, notes and sources, put them in a list, and paste them in order.
 - **Developers:** keep snippets, paste as plain text, encode and decode Base64 and links, and sort lines.
 - **Support and office work:** keep saved replies in folders and paste them from the menu.
-- **Anyone who uses a phone and a PC:** save on one, sync, and paste on the other.
+- **Anyone with more than one device:** copy on one PC and paste on the other, or on your phone.
 
 ## What it does
 
@@ -22,17 +22,23 @@ You copy a second thing and the first one is gone. Copyleaf keeps a history of w
 | Text, formatted text and pictures | Yes | Yes |
 | Folders, ordered lists and pinned clips | Yes | Yes |
 | Change case, sort lines, clean up and convert text | Yes | Yes |
-| Encrypted sync | Yes | Yes |
+| Real-time sync over your own network | Yes | Yes |
+| Encrypted cloud sync, if you want it | Yes | Yes |
 | Light and dark themes, and copy sounds | Yes | Yes |
 | Files | Yes | |
 | Paste menu over other apps | Yes | |
-| Screenshots and text recognition | Yes | |
+| Screenshots of an area or the active window | Yes | |
+| Text recognition in pictures | Yes | |
 
 ### Paste without leaving your app
 
 Press **Ctrl + Shift + V**, type to search or press a number, and the clip is pasted. Hold Shift to paste plain text.
 
 ![The paste menu in the light and dark themes](docs/images/paste-menu.webp)
+
+### Capture a window
+
+Press **Alt + S** to copy a picture of the window in front, or choose your own keys in Settings.
 
 ### Change text in one step
 
@@ -57,14 +63,18 @@ Get both files from the [latest release](https://github.com/alimul-avro/Copyleaf
 
 ## Sync
 
-Clips are encrypted on your device before they are uploaded. Choose the same storage and the same sync password on both devices.
+Open Copyleaf on your devices, on the same Wi-Fi or network. They find each other. Choose **Connect**, check that both show the same number, and allow it on both. If a device doesn't appear, scan a QR code instead.
 
-- **Ready in the download:** WebDAV storage, such as Koofr or Nextcloud. On Windows you can also use a folder that another program syncs.
-- **Only if you build Copyleaf yourself:** Google Drive, OneDrive and Dropbox, which need free app IDs. See [docs/cloud-sync.md](docs/cloud-sync.md).
+- **Real time:** a clip appears on your other devices as soon as you save it, ready to paste.
+- **Any number of PCs and phones:** you allow each new device once. They connect directly, so sync goes on when one PC is off.
+- **Stays connected** until you disconnect, and comes back by itself after a break.
+- **Private:** everything is encrypted, and nothing leaves your network.
+
+You can also sync through WebDAV storage such as Koofr or Nextcloud, or a folder that another program syncs. Google Drive, OneDrive and Dropbox work only if you build Copyleaf yourself with free app IDs. See [docs/cloud-sync.md](docs/cloud-sync.md).
 
 ## Good to know
 
-- This is the first version. Sync between a PC and a phone was tested with a temporary WebDAV server, not yet with Koofr, Nextcloud or other real services.
+- Cloud sync was tested with a temporary WebDAV server, not yet with Koofr, Nextcloud or other real services.
 - Android doesn't let apps read the clipboard in the background, so on a phone you tap Save.
 - Windows 11 may use the Print Screen key for its own Snipping Tool. Choose another key in Settings, Shortcuts, or use the Capture button.
 - Screen recording and a rich text editor are not included.

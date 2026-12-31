@@ -19,6 +19,12 @@ class Native {
   static void Function()? onPopupLost;
   static void Function(bool paused)? onPaused;
 
+  /// Disconnect was chosen in the phone's notification.
+  static void Function()? onDisconnect;
+
+  /// The phone joined a Wi-Fi network.
+  static void Function()? onNetwork;
+
   /// Something that another app sent to Copyleaf.
   static void Function(Map<Object?, Object?> message)? onReceived;
 
@@ -32,6 +38,10 @@ class Native {
             onPopupLost?.call();
           case 'paused':
             onPaused?.call(call.arguments as bool);
+          case 'network':
+            onNetwork?.call();
+          case 'disconnect':
+            onDisconnect?.call();
           case 'received':
             onReceived?.call(call.arguments as Map<Object?, Object?>);
         }
@@ -83,6 +93,15 @@ class Native {
     return m == null ? null : (path: m['path']!, name: m['name']!);
   }
 
+  /// Android only. Keeps the app running behind other apps, with a notification that says [text].
+  /// Null stops it.
+  static Future<void> keepRunning(String? text) async => isPhone ? _call('keepRunning', text) : null;
+  static Future<void> askNotifications() async => isPhone ? _call('askNotifications') : null;
+
+  /// Whether Android may stop the app to save battery.
+  static Future<bool> batterySaved() async => isPhone && (await _call<bool>('batterySaved') ?? false);
+  static Future<void> askBattery() => _call('askBattery');
+
   // Windows only.
   static Future<bool> paste() async => await _call<bool>('paste') ?? false;
   static Future<void> showPopup(int width, int height) => _call('showPopup', {'width': width, 'height': height});
@@ -90,6 +109,8 @@ class Native {
   static Future<void> showMain() => _call('showMain');
   static Future<Map<String, Object?>?> capture() async =>
       isWindows ? _channel.invokeMapMethod<String, Object?>('capture') : null;
+  /// A picture of the window that is in front.
+  static Future<Uint8List?> captureWindow() async => isWindows ? _channel.invokeMethod<Uint8List>('captureWindow') : null;
   static Future<void> showOverlay(Map<String, Object?> area) =>
       _call('showOverlay', {for (final k in ['left', 'top', 'width', 'height']) k: area[k]});
   static Future<String?> recognizeText(Uint8List png) => _call<String>('recognizeText', png);
@@ -120,12 +141,13 @@ class Hotkey {
   final bool enabled;
 
   static const alt = 1, ctrl = 2, shift = 4, win = 8;
-  static const pasteMenu = 1, actions = 2, screenshot = 3, edit = 4;
+  static const pasteMenu = 1, actions = 2, screenshot = 3, edit = 4, window = 5;
 
   static const defaults = [
     Hotkey(pasteMenu, 'Open the paste menu', ctrl | shift, 0x56),
     Hotkey(actions, 'Actions for the latest clip', ctrl | shift, 0x41),
     Hotkey(screenshot, 'Take a screenshot', 0, 0x2c),
+    Hotkey(window, 'Take a screenshot of the active window', alt, 0x53),
     Hotkey(edit, 'Edit the latest clip', ctrl | shift, 0x45),
   ];
 

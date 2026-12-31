@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -7,6 +8,7 @@ import 'package:copyleaf/core/store.dart';
 import 'package:copyleaf/core/vault_crypto.dart';
 import 'package:copyleaf/main.dart';
 import 'package:copyleaf/platform/native.dart';
+import 'package:copyleaf/sync/lan_sync.dart';
 import 'package:copyleaf/ui/popups.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -56,7 +58,7 @@ Future<AppModel> start(WidgetTester t, {required bool phone, bool dark = false, 
         await s.add(f);
       }
     }
-    return AppModel(s, Directory.systemTemp.createTempSync('copyleaf'), {'theme': dark ? 'dark' : 'light'});
+    return AppModel(s, Directory.systemTemp.createTempSync('copyleaf'), {'theme': dark ? 'dark' : 'light'}, testNetwork: true);
   }))!;
   addTearDown(m.dispose);
   await t.pumpWidget(RepaintBoundary(key: _boundary, child: CopyleafApp(m)));
@@ -127,6 +129,7 @@ void main() {
       await t.tap(find.text('Set up'));
       await settle(t);
       await shoot(t, 'phone-sync-$tone');
+      await t.ensureVisible(find.text('Connect').at(1));
       await t.tap(find.text('Connect').at(1));
       await settle(t);
       await shoot(t, 'phone-connect-$tone');
@@ -174,6 +177,87 @@ void main() {
     m.copySound = CopySound.off;
     await settle(t);
     expect(find.text('Off'), findsWidgets);
+  });
+
+  testWidgets('The PC shows a code, and lists who joined', (t) async {
+    final m = await start(t, phone: false);
+    // Starts to listen outside the test's own clock.
+    await t.runAsync(m.lan.pairingCode);
+    await t.tap(find.text('Set up sync'));
+    await settle(t);
+    await t.tap(find.text('Show code'));
+    await settle(t);
+    await shoot(t, 'pc-pairing-light');
+    final phone = (await t.runAsync(() async {
+      final code = await m.lan.pairingCode();
+      final s = await Store.open(':memory:', randomBytes(32), deviceName: 'Pixel', isPhone: true);
+      final lan = LanSync(s, (_) async {}, localOnly: true);
+      await lan.join(code);
+      return lan;
+    }))!;
+    await settle(t);
+    expect(find.text('Connect with a code'), findsNothing); // The dialog closed.
+    expect(find.text('Pixel'), findsOneWidget);
+    expect(find.text('Connected, in real time'), findsOneWidget);
+    await shoot(t, 'pc-devices-light');
+    phone.close();
+    m.lan.close();
+    await settle(t);
+  });
+
+  testWidgets('A phone offers the PC that it found, and both show the number', (t) async {
+    final m = await start(t, phone: true);
+    final place = (id: 'a' * 32, name: 'Office PC', host: '127.0.0.1', port: 1);
+    m.nearby = [place];
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    m.notifyListeners();
+    await settle(t);
+    expect(find.text('Office PC is nearby'), findsOneWidget);
+    await shoot(t, 'phone-nearby-light');
+    await t.tap(find.byTooltip('Set up sync'));
+    await settle(t);
+    expect(find.text('Found on this network'), findsOneWidget);
+    await shoot(t, 'phone-found-light');
+  });
+
+  testWidgets('The PC asks before a phone joins', (t) async {
+    final m = await start(t, phone: false);
+    final (phone, done) = (await t.runAsync(() async {
+      final s = await Store.open(':memory:', randomBytes(32), deviceName: 'Pixel', isPhone: true);
+      final lan = LanSync(s, (_) async {}, localOnly: true);
+      await m.lan.setFindable(true);
+      final port = Uri.parse(await m.lan.pairingCode()).queryParameters['p']!;
+      // ignore: unnecessary_cast
+      return (lan, lan.ask((id: '', name: 'Office PC', host: '127.0.0.1', port: int.parse(port)), (_) async => true) as Future<LanDevice>);
+    }))!;
+    unawaited(done.then((_) {}, onError: (Object _) {})); // Its made-up id is refused at the end.
+    await settle(t);
+    expect(find.text('Connect Pixel?'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^\d{3} \d{3}$')), findsOneWidget);
+    await shoot(t, 'pc-ask-light');
+    await t.tap(find.text('Allow'));
+    await settle(t);
+    expect(find.text('Connect Pixel?'), findsNothing);
+    expect(m.lan.devices.single.name, 'Pixel');
+    phone.close();
+    m.lan.close();
+    await settle(t);
+  });
+
+  testWidgets('A shortcut copies the window in front', (t) async {
+    final m = await start(t, phone: false, clips: false);
+    final pic = img.encodePng(img.Image(width: 30, height: 20));
+    Object? copied;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('copyleaf/native'), (call) async {
+      if (call.method == 'writeClipboard') copied = call.arguments;
+      return switch (call.method) { 'captureWindow' => pic, 'writeClipboard' => true, _ => null };
+    });
+    expect(m.hotkeys.singleWhere((k) => k.id == Hotkey.window).label, 'Alt + S');
+    Native.isWindows = true;
+    await t.runAsync(m.captureWindow);
+    await settle(t);
+    expect(m.store.list(const HistoryView()).single.kind, ClipKind.image);
+    if (Platform.isWindows) expect((copied! as Map)['png'], pic); // Elsewhere there is no clipboard for pictures.
   });
 
   test('Every sound in the list comes with the app', () {

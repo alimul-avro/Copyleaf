@@ -72,6 +72,12 @@ int main() {
   CHECK(clip::CaptureScreen(&r, &png) && clip::DecodeImage(png, &back));
   CHECK(back.width == r.right - r.left && back.height == r.bottom - r.top);
 
+  HWND shown = ::CreateWindowW(L"STATIC", L"", WS_POPUP | WS_VISIBLE, 40, 50, 300, 200, nullptr, nullptr, nullptr, nullptr);
+  CHECK(clip::CaptureWindow(shown, &png) && clip::DecodeImage(png, &back));
+  CHECK(back.width == 300 && back.height == 200);
+  ::DestroyWindow(shown);
+  CHECK(!clip::CaptureWindow(nullptr, &png));
+
   CHECK(!clip::Autostart() && clip::SetAutostart(true) && clip::Autostart());
   CHECK(clip::SetAutostart(false) && !clip::Autostart() && clip::SetAutostart(false));
 

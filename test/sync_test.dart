@@ -215,6 +215,7 @@ void main() {
 
       // The newest change wins, and a deletion travels too.
       await phone.setPinned(x, true);
+      await Future<void>.delayed(const Duration(milliseconds: 5)); // The clock counts milliseconds.
       await pc.rename(x, 'Named');
       await a.run();
       await b.run();

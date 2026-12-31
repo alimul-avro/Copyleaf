@@ -1,4 +1,22 @@
-# Set up cloud sync
+# Set up sync
+
+## On the same network, in real time
+
+1. Open Copyleaf on your PC and your phone, with both on the same Wi-Fi or network. If Windows asks about the firewall, allow Copyleaf on private networks.
+2. The phone shows your PC by itself. Choose **Connect**.
+3. Both devices show a number. If it is the same, choose **Allow** on both.
+
+If the PC doesn't appear, open **Settings**, **Sync** on the PC and choose **Show code**. On the phone, choose **Scan a code** on the same page. Each code works once and ends after five minutes.
+
+Add as many phones and PCs as you like. You allow each new device once, on any PC that is already connected. The devices then connect to each other directly, so sync goes on when one PC is off. Two phones exchange clips through a PC.
+
+The connection stays until you choose **Disconnect**, and comes back by itself after a break. The phone shows a notification while it is connected. If your phone ends connections to save battery, open **Settings**, **Sync** and choose **Allow** beside **Stay connected with the screen off**.
+
+New clips from other devices also go on your clipboard, ready to paste. You can turn that off with **Copy new clips here**. Android doesn't let apps read the clipboard in the background, so on a phone you still tap **Save** to send what you copied.
+
+Each device gets its own key, everything is encrypted, and Copyleaf only connects to addresses on your own network. Public Wi-Fi and guest networks often keep devices apart. Use cloud sync there.
+
+## Through a cloud
 
 Copyleaf encrypts clips on your device before it uploads them. Use the same storage and the same sync password on your phone and PC.
 
