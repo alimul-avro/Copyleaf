@@ -32,6 +32,7 @@ You copy a second thing and the first one is gone. Copyleaf keeps a history of w
 | Save any clip as a file | Yes | Yes |
 | Updates by itself | Yes | Yes, after you allow it once |
 | Copy text from anywhere on the screen, offline | Yes | |
+| Copy text from a picture or screenshot, offline | Yes | Yes, Latin letters |
 
 ### Paste without leaving your app
 
@@ -82,7 +83,8 @@ You can also sync through WebDAV storage such as Koofr or Nextcloud, or a folder
 ## Good to know
 
 - Cloud sync was tested with a temporary WebDAV server, not yet with Koofr, Nextcloud or other real services.
-- Android doesn't let apps read the clipboard in the background, so on a phone you tap Save.
+- Android doesn't let apps read the clipboard in the background, so on a phone you tap Save. Settings, Save by itself, has two new choices for new screenshots and for copies in other apps. Both are off at first, and are not yet tested on a real phone.
+- Automatic updates were tested on Windows, not yet on Android.
 - Windows 11 may use the Print Screen key for its own Snipping Tool. Choose another key in Settings, Shortcuts, or use the Capture button.
 - Screen recordings have no sound yet, and there is no rich text editor.
 
