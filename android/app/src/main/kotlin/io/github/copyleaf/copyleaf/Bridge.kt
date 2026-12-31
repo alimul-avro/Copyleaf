@@ -415,7 +415,7 @@ class Bridge private constructor(private val context: Context) {
     companion object {
         const val PICK_SOUND = 41
         const val SAVE_FILE = 43
-        private const val ASK_NOTIFICATIONS = 42
+        const val ASK_NOTIFICATIONS = 42
         private const val SOUND_LIMIT = 4000L
         private const val MAX_SOUND = 5 * 1024 * 1024
         private const val KEY_NAME = "copyleaf-storage"

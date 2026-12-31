@@ -38,6 +38,11 @@ class MainActivity : FlutterActivity() {
         super.onActivityResult(requestCode, resultCode, data)
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == Bridge.ASK_NOTIFICATIONS) LinkService.show(this)
+    }
+
     companion object {
         const val ACTION_SAVE = "io.github.copyleaf.SAVE_CLIPBOARD"
     }

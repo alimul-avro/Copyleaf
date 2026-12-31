@@ -65,17 +65,24 @@ class LinkService : Service() {
         private const val KEEP = "keep"
         private const val DISCONNECT = "io.github.copyleaf.DISCONNECT"
         private var running = false
+        private var shown = "Connecting"
 
         private fun settings(context: Context) = context.getSharedPreferences("link", Context.MODE_PRIVATE)
 
         fun keep(context: Context, text: String?) {
             settings(context).edit().putBoolean(KEEP, text != null).apply()
+            if (text != null) shown = text
             when {
                 // One that is still starting stops itself. Stopping it here would crash the app.
                 text == null -> if (running) context.stopService(Intent(context, LinkService::class.java))
-                running -> context.getSystemService(NotificationManager::class.java).notify(ID, notification(context, text))
+                running -> show(context)
                 else -> start(context, text)
             }
+        }
+
+        /** Also after the person allowed notifications: Android drops the ones from before that. */
+        fun show(context: Context) {
+            if (running) context.getSystemService(NotificationManager::class.java).notify(ID, notification(context, shown))
         }
 
         private fun start(context: Context, text: String?) {
