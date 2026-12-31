@@ -164,6 +164,7 @@ class Store {
         hash TEXT NOT NULL DEFAULT '', head BLOB, body BLOB);
       CREATE INDEX IF NOT EXISTS clips_folder ON clips(folder);
       CREATE INDEX IF NOT EXISTS clips_hash ON clips(hash);
+      CREATE INDEX IF NOT EXISTS clips_order ON clips(folder, pinned, deleted, pos, id);
     ''');
     final check = db.select("SELECT value FROM info WHERE name='check'");
     if (check.isEmpty) {
