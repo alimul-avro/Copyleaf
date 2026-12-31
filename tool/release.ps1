@@ -18,7 +18,7 @@ function Run {
 Run test
 Run build windows --release @keys
 # Phones only. The x86 parts serve emulators and make the download much larger.
-Run build apk --release --target-platform android-arm,android-arm64 @keys
+Run build apk --release --target-platform 'android-arm,android-arm64' @keys
 
 $out = 'release'
 $app = "$out\Copyleaf-Windows"
