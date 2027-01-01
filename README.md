@@ -126,7 +126,11 @@ Press **Alt + Shift + T** and drag over text in a picture, a video or a window. 
 
 Press **Alt + Shift + L** and drag over text in any of 58 languages: a video, a game, a picture or a page. The translation appears in its place, and follows when the text changes. Everything becomes English and English becomes Bangla, or choose any other two languages in Settings.
 
+![A Japanese page with its English translation in place, and the small bar below it](docs/images/live-translate.webp)
+
 To translate text in any app, select it and press **Alt + Shift + D**. With nothing selected, the same keys translate what you copied last, also a screenshot. While you take a screenshot, mark the area and press **L**.
+
+![A small window with Japanese text and its English translation](docs/images/translate-anywhere.webp)
 
 You can also open any text or picture clip and choose **Translate**. The phone app opens a translation in the browser instead.
 

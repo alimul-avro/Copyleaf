@@ -20,8 +20,9 @@ Run build windows --release @keys
 # Phones only. The x86 parts serve emulators and make the download much larger.
 Run build apk --release --target-platform 'android-arm,android-arm64' @keys
 
+# A folder of its own for each version: an older one may be running.
 $out = 'release'
-$app = "$out\Copyleaf-Windows"
+$app = "$out\Copyleaf-$version-Windows"
 New-Item -ItemType Directory -Force $app | Out-Null
 Copy-Item build\windows\x64\runner\Release\* $app -Recurse -Force -Exclude *.lib
 Copy-Item build\app\outputs\flutter-apk\app-release.apk "$out\Copyleaf-$version-Android.apk" -Force

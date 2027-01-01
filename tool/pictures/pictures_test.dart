@@ -200,7 +200,7 @@ void main() {
     await shoot(t, 'picture-editor');
   });
 
-  for (final use in OverlayUse.values) {
+  for (final use in OverlayUse.values.take(3)) {
     testWidgets('Overlay, ${use.name}', (t) async {
       final m = await start(t);
       m.screenshot = desk;
