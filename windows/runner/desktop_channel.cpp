@@ -337,7 +337,7 @@ std::optional<LRESULT> DesktopChannel::HandleMessage(UINT message,
       if (shape_ != Shape::kMain) return 0;
       break;
     case WM_ACTIVATE:
-      if (LOWORD(wparam) == WA_INACTIVE && shape_ == Shape::kPopup) {
+      if (LOWORD(wparam) == WA_INACTIVE && shape_ == Shape::kPopup && !taking_) {
         Send("popupLost");
       }
       break;
@@ -424,6 +424,20 @@ void DesktopChannel::ShowMain() {
   ::SetForegroundWindow(window_);
 }
 
+namespace {
+// Windows keeps the keyboard with the program that got the last key, which is the one in front
+// when a shortcut was pressed there. Esc would go to it, and a click elsewhere wouldn't count.
+void TakeKeyboard(HWND window) {
+  ::SetForegroundWindow(window);
+  HWND front = ::GetForegroundWindow();
+  if (front == window || !front || ::IsHungAppWindow(front)) return;
+  const DWORD theirs = ::GetWindowThreadProcessId(front, nullptr), ours = ::GetCurrentThreadId();
+  if (theirs == ours || !::AttachThreadInput(ours, theirs, TRUE)) return;
+  ::BringWindowToTop(window);
+  ::SetForegroundWindow(window);
+  ::AttachThreadInput(ours, theirs, FALSE);
+}
+}  // namespace
 void DesktopChannel::Reshape(Shape shape, const RECT& r) {
   if (shape_ == Shape::kMain) {
     placement_.length = sizeof(placement_);
@@ -445,7 +459,9 @@ void DesktopChannel::Reshape(Shape shape, const RECT& r) {
   SetDwm(window_, kCorners, shape == Shape::kPopup ? 2 : 1);
   ::SetWindowPos(window_, HWND_TOPMOST, r.left, r.top, r.right - r.left,
                  r.bottom - r.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
-  ::SetForegroundWindow(window_);
+  taking_ = true;  // Joining the input of both programs looks like a loss of it.
+  TakeKeyboard(window_);
+  taking_ = false;
   ::SetTimer(window_, kUncloakTimer, 90, nullptr);
 }
 
