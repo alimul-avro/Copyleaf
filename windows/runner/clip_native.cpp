@@ -611,7 +611,7 @@ bool CopySelection() {
   };
   // Ctrl goes down before the keys of the shortcut go up, or Alt alone would open a menu.
   key(VK_CONTROL, false);
-  for (WORD vk : {VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN}) {
+  for (const WORD vk : std::initializer_list<WORD>{VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN}) {
     if (::GetAsyncKeyState(vk) & 0x8000) key(vk, true);
   }
   key('C', false);
