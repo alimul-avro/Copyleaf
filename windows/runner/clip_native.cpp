@@ -594,7 +594,7 @@ bool CopySelection() {
   DWORD process = 0;
   ::GetWindowThreadProcessId(front, &process);
   if (!front || process == ::GetCurrentProcessId()) return false;
-  // In a terminal the same keys stop the program that runs there.
+  // A terminal has its own keys to copy, and could pass these on to the program in it.
   wchar_t name[80] = {};
   ::GetClassNameW(front, name, 80);
   for (const wchar_t* terminal : {L"ConsoleWindowClass", L"CASCADIA_HOSTING_WINDOW_CLASS", L"mintty", L"PuTTY",
@@ -606,7 +606,7 @@ bool CopySelection() {
     INPUT in = {};
     in.type = INPUT_KEYBOARD;
     in.ki.wVk = vk;
-    in.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+    in.ki.dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (vk == VK_INSERT ? KEYEVENTF_EXTENDEDKEY : 0);
     keys.push_back(in);
   };
   // Ctrl goes down before the keys of the shortcut go up, or Alt alone would open a menu.
@@ -614,8 +614,9 @@ bool CopySelection() {
   for (const WORD vk : std::initializer_list<WORD>{VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN}) {
     if (::GetAsyncKeyState(vk) & 0x8000) key(vk, true);
   }
-  key('C', false);
-  key('C', true);
+  // Ctrl+Insert copies like Ctrl+C, but doesn't stop a program in the terminal of an editor.
+  key(VK_INSERT, false);
+  key(VK_INSERT, true);
   key(VK_CONTROL, true);
   const DWORD before = ::GetClipboardSequenceNumber();
   const UINT n = static_cast<UINT>(keys.size());
