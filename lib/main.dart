@@ -17,6 +17,7 @@ void main() {
     for (final (font, file) in const [('Instrument Sans', 'InstrumentSans-OFL.txt'), ('IBM Plex Mono', 'IBMPlexMono-OFL.txt')]) {
       yield LicenseEntryWithLineBreaks([font], await rootBundle.loadString('assets/fonts/$file'));
     }
+    yield LicenseEntryWithLineBreaks(['Languages'], await rootBundle.loadString('assets/languages/LANGUAGES-LICENSES.txt'));
   });
   runApp(const Start());
 }

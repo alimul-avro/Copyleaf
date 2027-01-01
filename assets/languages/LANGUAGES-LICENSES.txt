@@ -1,0 +1,9 @@
+The translation models are made by Mozilla and the Bergamot project for Firefox, under the Mozilla Public License 2.0. Copyleaf downloads them unchanged when they are needed. Their source: https://github.com/mozilla/firefox-translations-models
+
+You can read the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+
+The files that read text in pictures are tessdata_fast of the Tesseract project, under the Apache License 2.0. Their source: https://github.com/tesseract-ocr/tessdata_fast
+
+You can read the Apache License 2.0 at https://www.apache.org/licenses/LICENSE-2.0
+
+The lists that recognize a language come from franc, under the MIT License. Copyright (c) Titus Wormer. Their source: https://github.com/wooorm/franc

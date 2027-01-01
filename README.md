@@ -29,7 +29,9 @@ You copy a second thing and the first one is gone. Copyleaf keeps a history of w
 | Password for a folder | Yes | Yes |
 | **Paste menu** over other apps | Yes | |
 | **Text actions:** change case, clean up, sort, convert, calculate | Yes | Yes |
-| Translate, search the web, read aloud | Yes | Yes |
+| **Translate** text and pictures, 58 languages, offline after the first time | Yes | Yes |
+| **Live translation** over any part of the screen | Yes | |
+| Search the web, read aloud | Yes | Yes |
 | Text editor and picture editor | Yes | Yes |
 | **Save as** a file | Every clip | Text and pictures |
 | **Screenshots** of an area, the active window or the full screen | Yes | Can be saved for you* |
@@ -116,9 +118,17 @@ Record an area, a window or the full screen to an MP4 video. Pause, go on and st
 
 ### Copy text that you can't select
 
-Press **Alt + Shift + T** and drag over text in a picture, a video or a window. Copyleaf reads it on your PC, without limits or internet, in the languages that Windows can recognize.
+Press **Alt + Shift + T** and drag over text in a picture, a video or a window. Copyleaf reads it on your PC, without limits or internet. Bangla and English come with the app, and you can add more languages in Settings. On your phone, open a screenshot and choose **Extract text**.
 
 ![Two lines of text marked on the screen, and the bubble that shows the copied text](docs/images/extract-text.webp)
+
+### Translate what is on your screen
+
+Press **Alt + Shift + L** and drag over text in any of 58 languages: a video, a game, a picture or a page. The translation appears in its place, and follows when the text changes. Everything becomes English and English becomes Bangla, or choose any other two languages in Settings.
+
+You can also open any text or picture clip and choose **Translate**, on the PC and on the phone.
+
+It is free, needs no account, and has no limits. Copyleaf downloads a language the first time you use it, about 15 to 35 MB, and then translates on your device without the internet. Translations by a computer can contain mistakes, so check the ones that matter.
 
 ## Your devices together
 
@@ -189,7 +199,7 @@ Network sync needs no setup beyond [Connect once](#connect-once). You can also s
 
 ## Privacy
 
-Clips are encrypted on the device, and the key is protected by Windows (DPAPI) or by the Android Keystore. Copyleaf has no server and sends no statistics. Once a day it asks GitHub for a new version, which you can turn off in Settings. It installs only versions signed by this project. Translate and web search open your browser, and only when you choose them.
+Clips are encrypted on the device, and the key is protected by Windows (DPAPI) or by the Android Keystore. Copyleaf has no server and sends no statistics. Text and pictures that you translate stay on your device. A language is downloaded from Mozilla's public storage the first time you use it. Once a day it asks GitHub for a new version, which you can turn off in Settings. It installs only versions signed by this project. Translate in the browser and web search open your browser, and only when you choose them.
 
 ## Build it
 
