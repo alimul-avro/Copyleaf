@@ -53,6 +53,8 @@ class Live {
   UINT message_ = 0, dpi_ = 96;
   RECT area_ = {};
   bool dark_ = false, moved_ = false;
+  bool menu_ = false;  // A menu of the bar is open, or still fades.
+  int chosen_button_ = -1, chosen_item_ = 0;
   int small_changes_ = 0;
   clip::Pixels last_;
   std::vector<Block> blocks_;

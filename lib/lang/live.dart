@@ -100,7 +100,7 @@ class LiveTranslation {
     if (shot == null || turn != _turn) return;
     final t = await _model.translator;
     Future<void> say(String s) async {
-      if (s == _status && _blocks.isEmpty || turn != _turn) return;
+      if (s == _status || turn != _turn) return;
       _status = s;
       await _show();
     }

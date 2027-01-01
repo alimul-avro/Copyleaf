@@ -265,6 +265,35 @@ void Insert(Line l, std::vector<Line>* lines) {
   if (i < lines->size() && (*lines)[i].at.y0 - l.at.y1 < space) (*lines)[i].first = false;
   lines->insert(lines->begin() + static_cast<ptrdiff_t>(i), std::move(l));
 }
+
+// Joins pieces that stand close together in one row, such as a heading of which Tesseract found
+// only one word.
+void Join(std::vector<Line>* lines) {
+  for (size_t i = 0; i < lines->size(); ++i) {
+    for (size_t k = 0; k < lines->size(); ++k) {
+      if (i == k) continue;
+      Line &a = (*lines)[i], &b = (*lines)[k];  // [b] is to the right of [a].
+      const int ah = a.at.y1 - a.at.y0, bh = b.at.y1 - b.at.y0, gap = b.at.x0 - a.at.x1;
+      const int both = std::min(a.at.y1, b.at.y1) - std::max(a.at.y0, b.at.y0);
+      if (b.at.x0 <= a.at.x0 || gap < -4 || gap * 10 > std::max(ah, bh) * 6) continue;
+      if (both * 10 < std::min(ah, bh) * 6 || std::max(ah, bh) > std::min(ah, bh) * 2) continue;
+      // Hebrew and Arabic letters start with these bytes, and run from right to left.
+      const bool left = std::any_of(a.text.begin(), a.text.end(), [](char c) {
+        return static_cast<uint8_t>(c) >= 0xd6 && static_cast<uint8_t>(c) <= 0xdb;
+      });
+      a.text = WithoutGaps(left ? b.text + ' ' + a.text : a.text + ' ' + b.text);
+      a.sure = std::min(a.sure, b.sure);
+      a.at = {a.at.x0, std::min(a.at.y0, b.at.y0), b.at.x1, std::max(a.at.y1, b.at.y1)};
+      a.first = a.first || b.first;
+      // The joined line takes the place of the one that came first.
+      if (k < i) std::swap(a, b);
+      lines->erase(lines->begin() + static_cast<ptrdiff_t>(std::max(i, k)));
+      i = static_cast<size_t>(-1);
+      break;
+    }
+  }
+}
+
 void Quote(const std::string& s, std::string* out) {
   *out += '"';
   for (char c : s) {
@@ -338,6 +367,7 @@ std::string Reader::Read(const uint8_t* pixels, int width, int height, int strid
     if (letters > 0 && worth / letters > 33) break;
   }
   api.Clear();
+  Join(&best);
   std::string out = "[";
   for (const Line& l : best) {
     if (out.size() > 1) out += ',';

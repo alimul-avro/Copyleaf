@@ -11,6 +11,7 @@ namespace {
 constexpr wchar_t kBar[] = L"CopyleafLiveBar", kCover[] = L"CopyleafLiveCover";
 constexpr COLORREF kClear = RGB(1, 2, 3);  // What the cover lets through.
 constexpr int kTile = 16, kPad = 10, kRow = 32;
+constexpr UINT_PTR kMenuGone = 1;
 constexpr UINT kBody = DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL;
 
 // Segoe UI has no letters for the languages of India and Bangladesh.
@@ -28,6 +29,23 @@ const wchar_t* FaceFor(const std::wstring& text) {
 HFONT Font(int size, int weight, const wchar_t* face = L"Segoe UI") {
   return ::CreateFontW(-size, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
                        CLEARTYPE_QUALITY, 0, face);
+}
+
+// How wide the longest word is, because a word must not break in the middle. Thai, Chinese and
+// Japanese have no spaces and may break.
+LONG LongestWord(HDC dc, const std::wstring& text) {
+  LONG most = 0;
+  for (size_t i = 0; i < text.size();) {
+    const size_t end = std::min(text.find_first_of(L" \n", i), text.size());
+    SIZE s = {};
+    const bool spaced = std::none_of(text.begin() + i, text.begin() + end, [](wchar_t c) {
+      return (c >= 0xe00 && c < 0xf00) || (c >= 0x2e80 && c < 0xac00) || (c >= 0xf900 && c < 0xfb00) || c >= 0xff00;
+    });
+    if (spaced) ::GetTextExtentPoint32W(dc, text.c_str() + i, static_cast<int>(end - i), &s);
+    most = std::max(most, s.cx);
+    i = end + 1;
+  }
+  return most;
 }
 
 void Fill(HDC dc, const RECT& r, COLORREF color) {
@@ -117,7 +135,7 @@ void Live::Stop() {
   if (cover_) ::DestroyWindow(cover_);
   if (bar_) ::DestroyWindow(bar_);
   cover_ = bar_ = nullptr;
-  moved_ = false;
+  moved_ = menu_ = false;
   small_changes_ = 0;
   last_ = {};
   blocks_.clear();
@@ -127,7 +145,8 @@ void Live::Stop() {
 
 bool Live::Shot(bool always, clip::Pixels* out) {
   clip::Pixels now;
-  if (!bar_ || !clip::CaptureArea(area_, &now)) return false;
+  // The menu lies over the area, and its own words must not be translated.
+  if (!bar_ || menu_ || !clip::CaptureArea(area_, &now)) return false;
   if (!always && now.width == last_.width && now.height == last_.height) {
     // Compares small squares. A blinking cursor changes one or two of them, which counts only
     // when it stays that way.
@@ -353,8 +372,9 @@ void Live::PaintCover(HDC dc) {
       r = {b.place.left, 0, std::max(right, b.place.left + 24), 0};
       const LONG limit = r.right;
       ::DrawTextW(dc, b.text.c_str(), -1, &r, how | DT_CALCRECT);
+      const LONG word = r.left + LongestWord(dc, b.text);
       ::SelectObject(dc, old);
-      if (r.right <= limit && r.bottom <= (b.place.bottom - b.place.top) + b.line * 6 / 10) break;
+      if (r.right <= limit && (word <= limit || word > room) && r.bottom <= (b.place.bottom - b.place.top) + b.line * 6 / 10) break;
     }
     const LONG tall = r.bottom;
     RECT box = {b.place.left - 2, b.place.top - 2, std::max(b.place.right, r.right) + 3,
@@ -388,12 +408,17 @@ void Live::Press(int button) {
     POINT p = {b.place.left, b.place.bottom};
     ::ClientToScreen(bar_, &p);
     HWND before = ::GetForegroundWindow();
+    menu_ = true;
     ::SetForegroundWindow(bar_);  // Without it the menu doesn't close on a click elsewhere.
     item = ::TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, p.x, p.y, 0, bar_, nullptr);
     ::DestroyMenu(menu);
     if (before) ::SetForegroundWindow(before);
-    if (item == 0) return;
-    --item;
+    if (!bar_) return;
+    // It takes a moment to fade.
+    chosen_button_ = item == 0 ? -1 : button;
+    chosen_item_ = item - 1;
+    ::SetTimer(bar_, kMenuGone, 400, nullptr);
+    return;
   }
   ::PostMessageW(owner_, message_, button, item);
 }
@@ -424,8 +449,14 @@ LRESULT CALLBACK Live::BarProc(HWND w, UINT message, WPARAM wparam, LPARAM lpara
     case WM_SETCURSOR:
       ::SetCursor(::LoadCursorW(nullptr, LOWORD(lparam) == HTCLIENT ? IDC_HAND : IDC_SIZEALL));
       return TRUE;
-    case WM_EXITSIZEMOVE:
+    case WM_ENTERSIZEMOVE:  // An update during the move must not put it back.
       self->moved_ = true;
+      return 0;
+    case WM_TIMER:
+      if (wparam != kMenuGone) break;
+      ::KillTimer(w, kMenuGone);
+      self->menu_ = false;
+      if (self->chosen_button_ >= 0) ::PostMessageW(self->owner_, self->message_, self->chosen_button_, self->chosen_item_);
       return 0;
     case WM_DPICHANGED:
       self->dpi_ = HIWORD(wparam);
