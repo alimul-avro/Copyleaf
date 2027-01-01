@@ -1,5 +1,8 @@
 # Builds leaf: translation, and reading text in pictures. Windows and Android use the same code.
 cmake_minimum_required(VERSION 3.18)
+if(POLICY CMP0135)
+  cmake_policy(SET CMP0135 NEW)
+endif()
 project(leaf LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,25 +11,39 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
+# Always fast, also while the app itself is built for debugging: it would take many times as long.
+foreach(config DEBUG PROFILE RELEASE RELWITHDEBINFO)
+  if(MSVC)
+    set(CMAKE_C_FLAGS_${config} "/O2 /Ob2 /DNDEBUG")
+    set(CMAKE_CXX_FLAGS_${config} "/O2 /Ob2 /DNDEBUG")
+    set(CMAKE_SHARED_LINKER_FLAGS_${config} "/INCREMENTAL:NO /OPT:REF /OPT:ICF")
+  else()
+    set(CMAKE_C_FLAGS_${config} "-O2 -DNDEBUG")
+    set(CMAKE_CXX_FLAGS_${config} "-O2 -DNDEBUG")
+  endif()
+endforeach()
+if(MSVC)
+  # Carries its own C++ library, so nothing has to be installed first.
+  set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
+  string(REGEX REPLACE "/W[0-4]" "" CMAKE_C_FLAGS "${CMAKE_C_FLAGS}")
+  string(REGEX REPLACE "/W[0-4]" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+  # The app sets these for itself. Leptonica and Tesseract use the plain names.
+  remove_definitions(-DUNICODE -D_UNICODE)
+endif()
+
 add_library(leaf SHARED leaf.cpp translate.cpp pieces.cpp kernels.cpp read.cpp)
 
 option(LEAF_SYSTEM_TESSERACT "Use the Tesseract of this computer, for tests on Linux" OFF)
 if(LEAF_SYSTEM_TESSERACT)
   target_link_libraries(leaf PRIVATE tesseract)
 else()
-  # Only what reads text: no picture formats, downloads, training tools or windows.
   include(FetchContent)
-  FetchContent_Declare(leptonica
-    URL https://github.com/DanBloomberg/leptonica/archive/refs/tags/1.85.0.tar.gz)
-  FetchContent_Declare(tesseract
-    URL https://github.com/tesseract-ocr/tesseract/archive/refs/tags/5.5.1.tar.gz)
-  # See native/README.md for how they are put together.
   include(tesseract.cmake)
   target_link_libraries(leaf PRIVATE libtesseract)
 endif()
 
 if(MSVC)
-  target_compile_options(leaf PRIVATE /utf-8 /O2 /fp:fast /EHsc)
+  target_compile_options(leaf PRIVATE /utf-8 /fp:fast /EHsc)
 else()
   target_compile_options(leaf PRIVATE -O3 -fvisibility=hidden -Wall)
   if(NOT WIN32 AND NOT APPLE)
