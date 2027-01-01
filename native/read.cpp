@@ -105,6 +105,32 @@ struct Line {
   bool first;  // Starts a paragraph.
 };
 
+// Chinese and Japanese are written without spaces, but Tesseract puts them between the characters.
+std::string WithoutGaps(const std::string& s) {
+  const auto wide = [](const std::string& c) {
+    if (c.size() != 3) return c.size() == 4 && static_cast<uint8_t>(c[1]) >= 0xa0;
+    const int u = (c[0] & 15) << 12 | (c[1] & 63) << 6 | (c[2] & 63);
+    return (u >= 0x3000 && u < 0x3100) || (u >= 0x3400 && u < 0xa000) || (u >= 0xf900 && u < 0xfb00) || (u >= 0xff00 && u < 0xff66);
+  };
+  std::vector<std::string> chars;
+  for (size_t i = 0; i < s.size();) {
+    const auto c = static_cast<uint8_t>(s[i]);
+    const size_t n = c < 0xc0 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
+    chars.push_back(s.substr(i, n));
+    i += n;
+  }
+  std::string out;
+  for (size_t i = 0; i < chars.size(); ++i) {
+    if (chars[i] == " " && i > 0 && i + 1 < chars.size()) {
+      const std::string &a = chars[i - 1], &b = chars[i + 1];
+      const auto digit = [](const std::string& c) { return c[0] >= '0' && c[0] <= '9'; };
+      if ((wide(a) && (wide(b) || digit(b))) || (wide(b) && digit(a))) continue;
+    }
+    out += chars[i];
+  }
+  return out;
+}
+
 std::vector<Line> Lines(tesseract::TessBaseAPI* api, int times) {
   std::vector<Line> lines;
   if (api->Recognize(nullptr)) return lines;
@@ -121,7 +147,7 @@ std::vector<Line> Lines(tesseract::TessBaseAPI* api, int times) {
     const float sure = it->Confidence(level);
     // Icons and edges come out as a few letters that it isn't sure of.
     if (t.empty() || sure < 55) continue;
-    lines.push_back({t, sure, {x0 / times, y0 / times, x1 / times, y1 / times},
+    lines.push_back({WithoutGaps(t), sure, {x0 / times, y0 / times, x1 / times, y1 / times},
                      it->IsAtBeginningOf(tesseract::RIL_PARA)});
   } while (it->Next(level));
   return lines;
