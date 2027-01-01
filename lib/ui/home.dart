@@ -14,6 +14,7 @@ import 'folders.dart';
 import 'pairing.dart';
 import 'settings.dart';
 import 'theme.dart';
+import 'translate.dart';
 import 'timeline.dart';
 
 enum _Place { clips, pinned, folders, lists, settings }
@@ -31,6 +32,7 @@ class _HomeState extends State<Home> {
   final _search = FocusNode();
   late final StreamSubscription<Clip> _edits;
   late final StreamSubscription<LanAsk> _asks;
+  late final AppModel _model;
 
   @override
   void initState() {
@@ -38,7 +40,9 @@ class _HomeState extends State<Home> {
     _edits = AppScope.read(context).editRequests.stream.listen((c) {
       if (mounted) openEditor(context, AppScope.read(context), c);
     });
-    _asks = AppScope.read(context).asks.stream.listen((ask) {
+    _model = AppScope.read(context)..toTranslate.addListener(_translate);
+    _translate();
+    _asks = _model.asks.stream.listen((ask) {
       if (!mounted) return ask.refuse();
       showDialog<void>(
           context: context,
@@ -47,8 +51,21 @@ class _HomeState extends State<Home> {
     });
   }
 
+  /// Something that another app on the phone sent to be translated.
+  void _translate() {
+    final model = _model, what = model.toTranslate.value;
+    if (what == null || model.surface != Surface.main) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || model.toTranslate.value != what) return;
+      model.toTranslate.value = null;
+      showTranslate(context, text: what.text, png: what.png);
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
   @override
   void dispose() {
+    _model.toTranslate.removeListener(_translate);
     _edits.cancel();
     _asks.cancel();
     _search.dispose();

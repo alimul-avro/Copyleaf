@@ -10,6 +10,7 @@ import 'ui/actions.dart';
 import 'ui/home.dart';
 import 'ui/popups.dart';
 import 'ui/theme.dart';
+import 'ui/translate.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -139,6 +140,7 @@ class _CopyleafAppState extends State<CopyleafApp> {
                 Surface.main => null,
                 Surface.pasteMenu => const PasteMenu(),
                 Surface.actions => Scaffold(body: ActionList(m.actionClip!, popup: true, onDone: m.closePopup)),
+                Surface.translate => TranslatePopup(m.toTranslate.value, onDone: m.closePopup),
                 Surface.capture => const CaptureOverlay(),
               };
               return Stack(fit: StackFit.expand, children: [

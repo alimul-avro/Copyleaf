@@ -143,6 +143,8 @@ class Native {
 
   // Windows only.
   static Future<bool> paste() async => await _call<bool>('paste') ?? false;
+  /// Copies what is selected in the program in front. False when nothing is.
+  static Future<bool> copySelection() async => isWindows && (await _call<bool>('copySelection') ?? false);
   static Future<void> showPopup(int width, int height) => _call('showPopup', {'width': width, 'height': height});
   static Future<void> closePopup() => _call('closePopup');
   static Future<void> showMain() => _call('showMain');
@@ -234,7 +236,7 @@ class Hotkey {
 
   static const alt = 1, ctrl = 2, shift = 4, win = 8;
   static const pasteMenu = 1, actions = 2, screenshot = 3, edit = 4, window = 5, screen = 6;
-  static const recordArea = 7, recordWindow = 8, recordScreen = 9, extract = 10, translate = 11;
+  static const recordArea = 7, recordWindow = 8, recordScreen = 9, extract = 10, translate = 11, translateText = 12;
 
   static const defaults = [
     Hotkey(pasteMenu, 'Open the paste menu', ctrl | shift, 0x56),
@@ -244,6 +246,7 @@ class Hotkey {
     Hotkey(screen, 'Screenshot of the full screen', alt | shift, 0x53),
     Hotkey(extract, 'Extract text from the screen', alt | shift, 0x54),
     Hotkey(translate, 'Translate the screen', alt | shift, 0x4c),
+    Hotkey(translateText, 'Translate selected text or the latest clip', alt | shift, 0x44),
     Hotkey(recordArea, 'Record an area, or stop', alt | shift, 0x52),
     Hotkey(recordWindow, 'Record the active window, or stop', alt | shift, 0x57),
     Hotkey(recordScreen, 'Record the full screen, or stop', alt | shift, 0x46),

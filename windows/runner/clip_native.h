@@ -61,6 +61,8 @@ bool Unprotect(const Bytes& in, Bytes* out);
 
 // Brings `target` to the front and presses Ctrl+V there.
 bool PasteInto(HWND target);
+// Asks the program in front to copy what is selected there. False when nothing was copied.
+bool CopySelection();
 
 bool SetAutostart(bool on);
 bool Autostart();

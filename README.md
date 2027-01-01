@@ -126,7 +126,9 @@ Press **Alt + Shift + T** and drag over text in a picture, a video or a window. 
 
 Press **Alt + Shift + L** and drag over text in any of 58 languages: a video, a game, a picture or a page. The translation appears in its place, and follows when the text changes. Everything becomes English and English becomes Bangla, or choose any other two languages in Settings.
 
-You can also open any text or picture clip and choose **Translate**, on the PC and on the phone.
+To translate text in any app, select it and press **Alt + Shift + D**. With nothing selected, the same keys translate what you copied last, also a screenshot. While you take a screenshot, mark the area and press **L**.
+
+On the phone, select text in an app and choose **Translate with Copyleaf**, or share a screenshot to it. You can also open any text or picture clip and choose **Translate**.
 
 It is free, needs no account, and has no limits. Copyleaf downloads a language the first time you use it, about 15 to 35 MB, and then translates on your device without the internet. Translations by a computer can contain mistakes, so check the ones that matter.
 

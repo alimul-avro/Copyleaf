@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart' hide Clip;
 
 import '../app_model.dart';
@@ -43,8 +44,32 @@ Future<void> showTranslate(BuildContext context, {String text = '', Uint8List? p
   );
 }
 
+/// The translation beside the cursor, over other programs.
+class TranslatePopup extends StatelessWidget {
+  const TranslatePopup(this.what, {super.key, required this.onDone});
+  final ({String text, Uint8List? png})? what;
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context) => CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): onDone},
+        child: FocusScope(
+          autofocus: true,
+          child: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+              child: TranslatePanel(text: what?.text ?? '', png: what?.png, onCopied: onDone),
+            ),
+          ),
+        ),
+      );
+}
+
 class TranslatePanel extends StatefulWidget {
-  const TranslatePanel({super.key, this.text = '', this.png});
+  const TranslatePanel({super.key, this.text = '', this.png, this.onCopied});
+
+  /// Called after the translation was copied.
+  final VoidCallback? onCopied;
   final String text;
   final Uint8List? png;
   @override
@@ -254,7 +279,9 @@ class _TranslatePanelState extends State<TranslatePanel> {
                 _status.isNotEmpty && _result.isNotEmpty ? _status : 'Translated on this device, without the internet. It can contain mistakes.',
                 style: TextStyle(fontSize: 12, color: c.muted))),
         FilledButton.icon(
-            onPressed: _result.isEmpty ? null : () => attempt(context, () => m.addResult(textClip(_result))),
+            onPressed: _result.isEmpty ? null : () async {
+                    if (await attempt(context, () => m.addResult(textClip(_result)))) widget.onCopied?.call();
+                  },
             icon: const Icon(Icons.copy, size: 18),
             label: const Text('Copy')),
       ]),

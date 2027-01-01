@@ -656,6 +656,7 @@ void DesktopChannel::Handle(const flutter::MethodCall<Value>& call,
     }
     return result->Success(Value(target && clip::PasteInto(target)));
   }
+  if (name == "copySelection") return result->Success(Value(clip::CopySelection()));
   if (name == "setHotkeys") {
     if (const auto* list = std::get_if<EncodableList>(&arg)) {
       return SetHotkeys(*list, result.get());

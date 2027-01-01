@@ -589,6 +589,47 @@ bool PasteInto(HWND target) {
   return ::SendInput(n, keys.data(), sizeof(INPUT)) == n;
 }
 
+bool CopySelection() {
+  HWND front = ::GetForegroundWindow();
+  DWORD process = 0;
+  ::GetWindowThreadProcessId(front, &process);
+  if (!front || process == ::GetCurrentProcessId()) return false;
+  // In a terminal the same keys stop the program that runs there.
+  wchar_t name[80] = {};
+  ::GetClassNameW(front, name, 80);
+  for (const wchar_t* terminal : {L"ConsoleWindowClass", L"CASCADIA_HOSTING_WINDOW_CLASS", L"mintty", L"PuTTY",
+                                  L"VirtualConsoleClass", L"Alacritty", L"org.wezfurlong.wezterm"}) {
+    if (::lstrcmpiW(name, terminal) == 0) return false;
+  }
+  std::vector<INPUT> keys;
+  auto key = [&keys](WORD vk, bool up) {
+    INPUT in = {};
+    in.type = INPUT_KEYBOARD;
+    in.ki.wVk = vk;
+    in.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+    keys.push_back(in);
+  };
+  // Ctrl goes down before the keys of the shortcut go up, or Alt alone would open a menu.
+  key(VK_CONTROL, false);
+  for (WORD vk : {VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN}) {
+    if (::GetAsyncKeyState(vk) & 0x8000) key(vk, true);
+  }
+  key('C', false);
+  key('C', true);
+  key(VK_CONTROL, true);
+  const DWORD before = ::GetClipboardSequenceNumber();
+  const UINT n = static_cast<UINT>(keys.size());
+  if (::SendInput(n, keys.data(), sizeof(INPUT)) != n) return false;
+  for (int i = 0; i < 40; ++i) {
+    ::Sleep(10);
+    if (::GetClipboardSequenceNumber() != before) {
+      ::Sleep(30);  // Some programs write it in several steps.
+      return true;
+    }
+  }
+  return false;
+}
+
 namespace {
 const wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 }

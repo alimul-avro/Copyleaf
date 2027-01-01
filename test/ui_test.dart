@@ -436,6 +436,44 @@ void main() {
     await t.pump(const Duration(seconds: 2));
   });
 
+  testWidgets('A shortcut translates the selection of any app, or the latest clip', (t) async {
+    final m = await start(t, phone: false, clips: false);
+    final answers = <String, Object?>{'copySelection': true, 'readClipboard': textClip('Where is the station?')};
+    final calls = fakeWindows(answers);
+    await t.runAsync(m.translateAnything);
+    await settle(t);
+    expect(calls.any((c) => c.method == 'showPopup'), true);
+    expect(find.text('translated 1: Where is the station?'), findsOneWidget);
+    await shoot(t, 'pc-translate-popup');
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(t);
+    expect(m.surface, Surface.main);
+
+    // Nothing is selected, and the latest clip is a screenshot.
+    answers['copySelection'] = false;
+    (m.testTranslator! as FakeTranslator).fake.lines = [const ReadLine('আমি বাংলাদেশে থাকি', 90, Rect.fromLTWH(5, 6, 100, 20))];
+    await t.runAsync(() async {
+      await m.store.add({'png': img.encodePng(img.Image(width: 300, height: 90))});
+      await m.translateAnything();
+    });
+    await settle(t);
+    await settle(t);
+    expect(find.text('translated 1: আমি বাংলাদেশে থাকি'), findsOneWidget);
+    await t.tap(find.text('Copy'));
+    await settle(t);
+    expect(m.surface, Surface.main);
+    expect(m.store.list(const HistoryView()).first.preview, 'translated 1: আমি বাংলাদেশে থাকি');
+    await t.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('Another app on the phone sends text to translate', (t) async {
+    final m = await start(t, phone: true);
+    m.toTranslate.value = (text: 'Where is the station?', png: null);
+    await settle(t);
+    expect(find.text('translated 1: Where is the station?'), findsOneWidget);
+    expect(m.toTranslate.value, isNull);
+  });
+
   for (final phone in [false, true]) {
     testWidgets('Translates a clip on a ${phone ? 'phone' : 'PC'}', (t) async {
       final m = await start(t, phone: phone);

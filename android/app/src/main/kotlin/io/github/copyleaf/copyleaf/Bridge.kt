@@ -145,7 +145,8 @@ class Bridge private constructor(private val context: Context) {
             MainActivity.ACTION_SAVE -> mapOf("save" to true)
             else -> return
         }
-        deliver(message) {}
+        val translate = intent.component?.className?.endsWith(".Translate") == true
+        deliver(if (translate) message + ("translate" to true) else message) {}
     }
 
     /** Hands something to the Dart side, now or when it is ready. [done] is called when it is saved. */

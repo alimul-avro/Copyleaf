@@ -67,7 +67,7 @@ enum UpdateStep { idle, checking, current, downloading, ready, ask, failed }
 enum SyncPlace { googleDrive, oneDrive, dropbox, webDav, folder }
 
 /// What the window shows now. Everything but [main] is Windows only.
-enum Surface { main, pasteMenu, actions, capture }
+enum Surface { main, pasteMenu, actions, capture, translate }
 
 class AppModel extends ChangeNotifier {
   AppModel(this.store, this._dir, this._settings, {this.testNetwork = false})
@@ -417,6 +417,12 @@ class AppModel extends ChangeNotifier {
         }
         return;
       }
+      if (m['translate'] == true) {
+        final png = m['image'];
+        if (m.containsKey('image') && png is! Uint8List) return say("This picture can't be opened.");
+        toTranslate.value = (text: m['text'] as String? ?? '', png: png as Uint8List?);
+        return;
+      }
       if (m['text'] case final String s when s.trim().isNotEmpty) {
         await store.add(textClip(s));
         unawaited(playCopySound());
@@ -575,6 +581,33 @@ class AppModel extends ChangeNotifier {
   /// A clip that the main window should open in the editor.
   final editRequests = StreamController<Clip>.broadcast();
 
+  /// What the translation window or page should open with.
+  final toTranslate = ValueNotifier<({String text, Uint8List? png})?>(null);
+
+  /// Translates the selection of any program, or the latest clip when there is none.
+  Future<void> translateAnything() async {
+    if (surface == Surface.translate) return closePopup();
+    if (surface != Surface.main) return;
+    Formats f = {};
+    if (await Native.copySelection()) {
+      for (var i = 0; i < 4 && f.isEmpty; i++) {
+        try {
+          f = await Native.readClipboard();
+        } on PlatformException {
+          // The program still writes it.
+          await Future<void>.delayed(const Duration(milliseconds: 80));
+        }
+      }
+    }
+    final latest = store.list(const HistoryView()).firstOrNull;
+    if ((Store.textOf(f) ?? '').trim().isEmpty && f['png'] == null && latest != null) f = await store.formats(latest.id);
+    final text = f['files'] == null ? Store.textOf(f)?.trim() ?? '' : '';
+    toTranslate.value = (text: text, png: text.isEmpty ? f['png'] : null);
+    surface = Surface.translate;
+    notifyListeners();
+    await Native.showPopup(520, 500);
+  }
+
   Future<void> _hotkey(int id) async {
     final history = store.list(const HistoryView());
     switch (id) {
@@ -601,6 +634,8 @@ class AppModel extends ChangeNotifier {
         await extractFromScreen();
       case Hotkey.translate:
         await translateScreen();
+      case Hotkey.translateText:
+        await translateAnything();
       case Hotkey.recordArea:
         await record(CaptureArea.area);
       case Hotkey.recordWindow:
@@ -614,6 +649,7 @@ class AppModel extends ChangeNotifier {
     if (surface == Surface.main) return;
     surface = Surface.main;
     screenshot = null;
+    toTranslate.value = null;
     notifyListeners();
     await Native.closePopup();
   }

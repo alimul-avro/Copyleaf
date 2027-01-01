@@ -124,6 +124,7 @@ const settingTips = {
   'Screenshot of the full screen': 'Takes a picture of everything on your screens.',
   'Extract text from the screen': 'Drag over text that you can\'t select, such as in a picture or video. Copyleaf reads it and copies it as normal text.',
   'Translate the screen': 'Drag over text in any language, such as in a video, game or picture. The translation appears in its place and follows when the text changes. Press the same keys again to close it.',
+  'Translate selected text or the latest clip': 'Select text in any app and press these keys. The translation opens beside it. With nothing selected, it translates what you copied last, also a screenshot. The selected text is copied on the way.',
   'Translate to': 'The language you want to read. Copyleaf finds out by itself which language a text is in.',
   'Translate that language to': 'For text that is already in the language above. With English above and Bangla here, English becomes Bangla, and everything else becomes English.',
   'Languages in pictures': 'Copyleaf looks for these languages when it reads a screenshot, a picture or your screen. Bangla and English come with the app. Others are downloaded once.',
