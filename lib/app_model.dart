@@ -648,6 +648,7 @@ class AppModel extends ChangeNotifier {
   Future<void> closePopup() async {
     if (surface == Surface.main) return;
     surface = Surface.main;
+    if (screenshot case final s?) unawaited(MemoryImage(s).evict()); // It is as large as the screen.
     screenshot = null;
     toTranslate.value = null;
     notifyListeners();
