@@ -164,11 +164,11 @@ std::vector<std::string> Sentences(const std::string& line) {
         size_t word = i;
         while (word > from && line[word - 1] != ' ') --word;
         const std::string w = line.substr(word, i - word);
-        static const char* const kShort[] = {"Mr", "Mrs", "Ms", "Dr", "Prof", "St", "No", "vs", "e.g", "i.e", "Inc", "Ltd", "approx"};
+        static const char* const kShort[] = {"Mr", "Mrs", "Ms", "Dr", "Prof", "St", "No", "vs", "e.g", "i.e", "Inc", "Ltd", "approx", "kl", "nr", "ca", "г", "ул", "ч"};
         if (w.size() == 1 && w[0] >= 'A' && w[0] <= 'Z') end = false;
         for (const char* s : kShort) end = end && w != s;
         const char next = k + 1 < line.size() ? line[k + 1] : ' ';
-        if (next >= 'a' && next <= 'z') end = false;
+        if ((next >= 'a' && next <= 'z') || (next >= '0' && next <= '9')) end = false;
       }
       n = k - i;
     } else if (n > 1) {

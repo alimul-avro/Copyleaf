@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <stdexcept>
 #include <vector>
 
@@ -108,7 +110,16 @@ struct Reader::Engine {
 };
 
 Reader::Reader(const std::string& folder, const std::string& languages) : engine_(new Engine) {
-  if (engine_->api.Init(folder.c_str(), languages.c_str(), tesseract::OEM_LSTM_ONLY)) {
+  // Opens the files itself, because Tesseract can't open every folder name on Windows.
+  const tesseract::FileReader open = [](const char* name, std::vector<char>* data) {
+    std::ifstream in(std::filesystem::u8path(name), std::ios::binary | std::ios::ate);
+    if (!in) return false;
+    data->resize(static_cast<size_t>(in.tellg()));
+    in.seekg(0);
+    return static_cast<bool>(in.read(data->data(), static_cast<std::streamsize>(data->size())));
+  };
+  if (engine_->api.Init(folder.c_str(), 0, languages.c_str(), tesseract::OEM_LSTM_ONLY, nullptr, 0,
+                        nullptr, nullptr, false, open)) {
     throw std::runtime_error("missing language");
   }
   engine_->api.SetVariable("debug_file", "");
