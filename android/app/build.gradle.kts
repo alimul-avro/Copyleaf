@@ -37,6 +37,8 @@ android {
             cmake {
                 arguments += "-DANDROID_STL=c++_static"
                 targets += "leaf"
+                // As in the release. Building it for emulators too takes minutes.
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
             }
         }
     }
