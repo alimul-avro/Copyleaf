@@ -11,6 +11,7 @@ add_executable(${BINARY_NAME} WIN32
   "clip_native.cpp"
   "desktop_channel.cpp"
   "flutter_window.cpp"
+  "live.cpp"
   "main.cpp"
   "recorder.cpp"
   "updater.cpp"

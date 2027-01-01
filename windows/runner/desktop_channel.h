@@ -13,6 +13,7 @@
 
 #include "bubble.h"
 #include "clip_native.h"
+#include "live.h"
 #include "recorder.h"
 
 // Connects the app to Windows: clipboard, shortcuts, tray icon and the three shapes of
@@ -51,6 +52,7 @@ class DesktopChannel {
   HWND StepAside();
   bool Record(const flutter::EncodableMap& what);
   void Recorded(WPARAM outcome);
+  void ShowLive(const flutter::EncodableMap& what);
 
   static void CALLBACK OnForeground(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG,
                                     DWORD, DWORD);
@@ -83,6 +85,7 @@ class DesktopChannel {
   rec::Controls controls_;
   std::shared_ptr<clip::Pixels> shot_;  // What the overlay shows.
   Bubble bubble_;
+  Live live_;
   std::wstring notified_;  // The file that the last bubble was about.
   bool dark_ = false;
 };

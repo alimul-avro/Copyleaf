@@ -8,12 +8,14 @@ import '../app_model.dart';
 import '../core/store.dart';
 import '../core/updates.dart';
 import '../core/version.dart';
+import '../lang/translator.dart';
 import '../platform/native.dart';
 import '../sync/lan_sync.dart';
 import '../sync/oauth.dart';
 import 'common.dart';
 import 'pairing.dart';
 import 'theme.dart';
+import 'translate.dart';
 
 /// A title and a panel of rows.
 class _Section extends StatelessWidget {
@@ -121,6 +123,12 @@ const settingTips = {
   'Screenshot of the active window': 'Takes a picture of only the window you are using now.',
   'Screenshot of the full screen': 'Takes a picture of everything on your screens.',
   'Extract text from the screen': 'Drag over text that you can\'t select, such as in a picture or video. Copyleaf reads it and copies it as normal text.',
+  'Translate the screen': 'Drag over text in any language, such as in a video, game or picture. The translation appears in its place and follows when the text changes. Press the same keys again to close it.',
+  'Translate to': 'The language you want to read. Copyleaf finds out by itself which language a text is in.',
+  'Translate that language to': 'For text that is already in the language above. With English above and Bangla here, English becomes Bangla, and everything else becomes English.',
+  'Languages in pictures': 'Copyleaf looks for these languages when it reads a screenshot, a picture or your screen. Bangla and English come with the app. Others are downloaded once.',
+  'Show live translations': '"Over the original" puts the translation where the text was. "In a box" keeps the original visible and shows the translation below it.',
+  'Downloaded languages': 'The first time you use a language, Copyleaf downloads it for free and keeps it. After that it works without the internet, and your text never leaves this device.',
   'Record an area, or stop': 'Drag over a part of the screen to record it as a video. Press the same keys again to stop.',
   'Record the active window, or stop': 'Records only the window you are using now. Press the same keys again to stop.',
   'Record the full screen, or stop': 'Records the whole screen that your mouse is on. Press the same keys again to stop.',
@@ -255,6 +263,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 _Row('Folder for recordings', m.recordingFolder,
                     OutlinedButton(onPressed: () => attempt(context, m.chooseRecordingFolder), child: const Text('Change'))),
               ]),
+            const _LanguageSection(),
             if (!Native.isPhone)
               _Section('Shortcuts', [
                 for (final k in m.hotkeys)
@@ -325,6 +334,72 @@ class _SettingsPageState extends State<SettingsPage> {
           ]),
         ),
       ),
+    ]);
+  }
+}
+
+class _LanguageSection extends StatefulWidget {
+  const _LanguageSection();
+  @override
+  State<_LanguageSection> createState() => _LanguageSectionState();
+}
+
+class _LanguageSectionState extends State<_LanguageSection> {
+  Translator? _translator;
+
+  @override
+  void initState() {
+    super.initState();
+    AppScope.read(context).translator.then((t) => mounted ? setState(() => _translator = t) : null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppScope.of(context), t = _translator;
+    if (t == null) return const SizedBox();
+    final all = t.languages, saved = t.saved;
+    Widget choice(String code, void Function(String) set) => DropdownButton<String>(
+          value: code,
+          menuMaxHeight: 420,
+          underline: const SizedBox(),
+          borderRadius: BorderRadius.circular(10),
+          style: DefaultTextStyle.of(context).style,
+          items: [for (final l in {all.english, all.bangla, ...all.all}) DropdownMenuItem(value: l.code, child: Text(l.name))],
+          onChanged: (v) => v == null ? null : set(v),
+        );
+    return _Section('Translation and text in pictures', [
+      _Row('Translate to', 'From any language.', choice(m.translateTo, (v) => m.translateTo = v)),
+      _Row('Translate that language to', 'For text that is in ${all.of(m.translateTo)} already.', choice(m.translateOther, (v) => m.translateOther = v)),
+      _Row(
+          'Languages in pictures',
+          m.readLanguages.map((c) => '${all.of(c) ?? c}').join(', '),
+          OutlinedButton(
+              onPressed: () async {
+                final v = await showDialog<List<String>>(context: context, builder: (_) => ReadLanguagesDialog(all, m.readLanguages));
+                if (v != null) m.readLanguages = v;
+              },
+              child: const Text('Change'))),
+      if (!Native.isPhone)
+        _Row(
+            'Show live translations',
+            'When you translate a part of the screen.',
+            DropdownButton<bool>(
+              value: m.liveOver,
+              underline: const SizedBox(),
+              borderRadius: BorderRadius.circular(10),
+              style: DefaultTextStyle.of(context).style,
+              items: const [DropdownMenuItem(value: true, child: Text('Over the original')), DropdownMenuItem(value: false, child: Text('In a box'))],
+              onChanged: (v) => v == null ? null : m.liveOver = v,
+            )),
+      _Row(
+          'Downloaded languages',
+          saved.isEmpty ? 'None yet. They come when you need them.' : '${saved.length}, ${bytes(saved.values.fold(0, (a, b) => a + b))}',
+          OutlinedButton(
+              onPressed: () async {
+                await showDialog<void>(context: context, builder: (_) => SavedLanguagesDialog(t));
+                if (mounted) setState(() {});
+              },
+              child: const Text('Manage'))),
     ]);
   }
 }

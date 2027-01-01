@@ -440,6 +440,7 @@ RECT VirtualScreen() {
   r.bottom = r.top + ::GetSystemMetrics(SM_CYVIRTUALSCREEN);
   return r;
 }
+}  // namespace
 
 bool CaptureArea(const RECT& area, Pixels* out) {
   Pixels& px = *out;
@@ -474,7 +475,6 @@ bool CaptureArea(const RECT& area, Pixels* out) {
   for (size_t i = 3; i < px.bgra.size(); i += 4) px.bgra[i] = 255;
   return true;
 }
-}  // namespace
 
 bool CaptureScreen(RECT* area, Pixels* out) {
   *area = VirtualScreen();

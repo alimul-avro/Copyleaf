@@ -14,6 +14,10 @@ import 'core/store.dart';
 import 'core/updates.dart';
 import 'core/version.dart';
 import 'core/vault_crypto.dart';
+import 'lang/engine.dart';
+import 'lang/languages.dart';
+import 'lang/live.dart';
+import 'lang/translator.dart';
 import 'platform/native.dart';
 import 'sync/dropbox.dart';
 import 'sync/google_drive.dart';
@@ -46,7 +50,7 @@ enum CopySound {
 enum CaptureArea { area, window, screen }
 
 /// What the area that the person marks on the screen is for.
-enum OverlayUse { shot, record, text }
+enum OverlayUse { shot, record, text, translate }
 
 /// What happens to a screenshot.
 enum AfterShot {
@@ -127,6 +131,7 @@ class AppModel extends ChangeNotifier {
     Native.onDisconnect = disconnectAll;
     Native.onNetwork = lan.resume;
     Native.onRecorded = recorded;
+    Native.onLive = live.pressed;
     Native.onUpdateFailed = _updateFailed;
     await Native.setPaused(paused);
     busyHotkeys = await Native.setHotkeys(hotkeys);
@@ -159,6 +164,8 @@ class AppModel extends ChangeNotifier {
     asks.close();
     _remote?.close();
     lan.close();
+    live.stop();
+    unawaited(_translator?.then((t) => t.close()));
     store.close();
     super.dispose();
   }
@@ -592,6 +599,8 @@ class AppModel extends ChangeNotifier {
         await takeScreenshot(CaptureArea.screen);
       case Hotkey.extract:
         await extractFromScreen();
+      case Hotkey.translate:
+        await translateScreen();
       case Hotkey.recordArea:
         await record(CaptureArea.area);
       case Hotkey.recordWindow:
@@ -670,19 +679,136 @@ class AppModel extends ChangeNotifier {
 
   Future<void> extractText(Uint8List png) async {
     try {
-      final text = await Native.recognizeText(png);
-      if (text == null) return;
-      final f = textClip(text);
+      final f = textClip(await readPicture(await Translator.decode(png), png));
       await store.add(f);
       if (!await Native.writeClipboard(f)) return say("The text can't be copied");
       unawaited(playCopySound());
       say('Text copied');
-      _bubble('Text copied', text);
-    } on PlatformException catch (e) {
-      final why = e.message ?? "The text in this picture can't be read.";
+      _bubble('Text copied', utf8.decode(f['text']!));
+    } on Exception catch (e) {
+      final why = e is LangError ? e.message : "The text in this picture can't be read.";
       say(why);
       _bubble('No text copied', why);
     }
+  }
+
+  // Translating
+
+  Future<Translator>? _translator;
+
+  /// Loaded when it is needed first.
+  Future<Translator> get translator => _translator ??= testTranslator != null ? Future.value(testTranslator) : Translator.open(_dir);
+
+  /// Takes the place of the real one.
+  Translator? testTranslator;
+
+  /// The translation that runs over the screen.
+  late final LiveTranslation live = LiveTranslation(this);
+
+  /// The code of the language to translate to. Text that is already in it goes to [translateOther].
+  String get translateTo => _settings['translateTo'] as String? ?? 'en';
+  set translateTo(String v) {
+    if (v == translateOther) _settings['translateOther'] = translateTo;
+    _settings['translateTo'] = v;
+    _save();
+  }
+
+  String get translateOther => _settings['translateOther'] as String? ?? 'bn';
+  set translateOther(String v) {
+    if (v == translateTo) _settings['translateTo'] = translateOther;
+    _settings['translateOther'] = v;
+    _save();
+  }
+
+  /// The codes of the languages that pictures are read in.
+  List<String> get readLanguages => (_settings['readLanguages'] as List<dynamic>?)?.cast<String>() ?? const ['en', 'bn'];
+  set readLanguages(List<String> v) {
+    _settings['readLanguages'] = v.isEmpty ? null : v;
+    _save();
+  }
+
+  /// Whether live translations cover the original. Otherwise they are in the bar below it.
+  bool get liveOver => _settings['liveOver'] as bool? ?? true;
+  set liveOver(bool v) {
+    _settings['liveOver'] = v;
+    _save();
+  }
+
+  Language targetFor(Languages all, Language from) =>
+      all.of(from.code == translateTo ? translateOther : translateTo) ?? (from == all.english ? all.bangla : all.english);
+
+  /// Gets what reads the chosen languages. They were chosen, so this doesn't ask.
+  Future<List<Language>> readersFor(Translator t, {Language? only, void Function(double part)? progress}) async {
+    final from = [?only, if (only == null) for (final c in readLanguages) ?t.languages.of(c)];
+    final missing = t.missingReaders(from);
+    if (missing.isNotEmpty) await t.get(missing, progress: progress);
+    return from;
+  }
+
+  /// The text in a picture, with a line for each line. [png] is the same picture.
+  Future<String> readPicture(Pixels picture, Uint8List? png, {Language? only, void Function(double part)? progress}) async {
+    LangError? problem;
+    var text = '';
+    try {
+      final t = await translator;
+      final lines = await t.read(picture, await readersFor(t, only: only, progress: progress));
+      final b = StringBuffer();
+      for (final (i, block) in TextBlock.of(lines).indexed) {
+        if (i > 0) b.write(block.lines.first.starts ? '\n\n' : '\n');
+        b.write(block.lines.map((l) => l.text).join('\n'));
+      }
+      text = b.toString();
+      final others = (only == null ? readLanguages : [only.code]).where((c) => c != 'en' && c != 'bn');
+      if (text.isNotEmpty && (others.isNotEmpty || Languages.scriptOf(text) != 'Latin')) return text;
+    } on LangError catch (e) {
+      problem = e;
+    }
+    // Windows and Android read English text themselves, a little better.
+    if (png != null) {
+      try {
+        final own = await Native.recognizeText(png);
+        if (own != null && own.trim().isNotEmpty) return own;
+      } on PlatformException {
+        // They have no reader here, or found nothing.
+      }
+    }
+    if (text.isNotEmpty) return text;
+    throw problem ?? LangError('No text was found. If it is in a different language, add that one in Settings.');
+  }
+
+  /// Lets the person mark an area, and shows its translation there until they close it.
+  Future<void> translateScreen({bool fromApp = false}) async {
+    if (live.on) return live.stop();
+    if (surface == Surface.main) {
+      // The area is behind this window, so it steps aside after the choice.
+      await _showOverlay(OverlayUse.translate, fromApp: fromApp || WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed);
+    }
+  }
+
+  /// [area] is in pixels from the top left of the overlay.
+  Future<void> translateArea(Rect? area) async {
+    if (_overlayFromApp) await Native.stepAside();
+    await live.start({
+        'left': (_shotArea['left'] as int? ?? 0) + (area?.left.round() ?? 0),
+        'top': (_shotArea['top'] as int? ?? 0) + (area?.top.round() ?? 0),
+        'width': area?.width.round() ?? _shotArea['width'],
+        'height': area?.height.round() ?? _shotArea['height'],
+    });
+  }
+
+  /// Translates [text] to the language that is set, and copies the result.
+  Future<void> translateAndCopy(String text) async {
+    final t = await translator, from = t.languages.detect(text, usual: readLanguages);
+    if (from == null) throw LangError('There is nothing to translate.');
+    final to = targetFor(t.languages, from), missing = t.missing(from, to);
+    if (missing.isNotEmpty) {
+      if (!await Native.unmetered()) throw LangError('Open Translate once to get ${from == t.languages.english ? to : from}.');
+      say('Getting the language, ${(Translator.sizeOf(missing) / 1e6).ceil()} MB, only once');
+      await t.get(missing);
+    }
+    final result = await t.translate(text, from, to);
+    await addResult(textClip(result));
+    _bubble('Translation copied', result);
   }
 
   // Recording

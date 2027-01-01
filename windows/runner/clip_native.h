@@ -46,6 +46,8 @@ bool EncodePng(const Pixels& pixels, Bytes* png);
 bool DecodeImage(const Bytes& data, Pixels* out);
 // The whole desktop across all monitors. `area` is its position.
 bool CaptureScreen(RECT* area, Pixels* out);
+// A part of the desktop.
+bool CaptureArea(const RECT& area, Pixels* out);
 // What the screen shows inside the frame of `window`, without its shadow.
 bool CaptureWindow(HWND window, Pixels* out);
 // The part of a picture inside `area`.

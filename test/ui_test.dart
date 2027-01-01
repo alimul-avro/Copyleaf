@@ -7,6 +7,9 @@ import 'package:copyleaf/app_model.dart';
 import 'package:copyleaf/core/save_files.dart';
 import 'package:copyleaf/core/store.dart';
 import 'package:copyleaf/core/vault_crypto.dart';
+import 'package:copyleaf/lang/engine.dart';
+import 'package:copyleaf/lang/languages.dart';
+import 'package:copyleaf/lang/translator.dart';
 import 'package:copyleaf/main.dart';
 import 'package:copyleaf/platform/native.dart';
 import 'package:copyleaf/sync/lan_sync.dart';
@@ -39,6 +42,29 @@ Future<void> shoot(WidgetTester t, String name) async {
   });
 }
 
+/// Stands in for the native library. Each test sets what it sees in a picture.
+class FakeEngine extends LangEngine {
+  List<ReadLine> lines = [];
+  int reads = 0;
+  @override
+  Future<List<ReadLine>> read(String folder, String files, Pixels p) async {
+    reads++;
+    return lines;
+  }
+
+  @override
+  Future<List<String>> translate(List<ModelPaths> models, List<String> texts) async => [for (final x in texts) 'translated ${models.length}: $x'];
+}
+
+class FakeTranslator extends Translator {
+  FakeTranslator() : super(Languages(File('assets/languages/languages.json').readAsStringSync()), Directory.systemTemp, engine: FakeEngine());
+  @override
+  bool has(LangFile f) => true;
+  @override
+  Map<Language, int> get saved => {languages.bangla: 32000000};
+  FakeEngine get fake => engine as FakeEngine;
+}
+
 Future<AppModel> start(WidgetTester t, {required bool phone, bool dark = false, bool clips = true}) async {
   Native.isPhone = phone;
   Native.isWindows = !phone;
@@ -60,7 +86,7 @@ Future<AppModel> start(WidgetTester t, {required bool phone, bool dark = false, 
         await s.add(f);
       }
     }
-    return AppModel(s, Directory.systemTemp.createTempSync('copyleaf'), {'theme': dark ? 'dark' : 'light'}, testNetwork: true);
+    return AppModel(s, Directory.systemTemp.createTempSync('copyleaf'), {'theme': dark ? 'dark' : 'light'}, testNetwork: true)..testTranslator = FakeTranslator();
   }))!;
   addTearDown(m.dispose);
   await t.pumpWidget(RepaintBoundary(key: _boundary, child: CopyleafApp(m)));
@@ -355,6 +381,83 @@ void main() {
     expect(calls.any((c) => c.method == 'recognizeText'), true);
     expect(bubbles(), isEmpty);
   });
+
+  testWidgets('A part of the screen is translated until it is closed', (t) async {
+    final m = await start(t, phone: false, clips: false);
+    final pic = img.encodePng(img.Image(width: 1920, height: 1200)), fake = (m.testTranslator! as FakeTranslator).fake;
+    final answers = <String, Object?>{
+      'capture': {'bmp': pic, 'left': -100, 'top': 0, 'width': 1920, 'height': 1200},
+      'liveStart': true,
+      'liveShot': {'width': 200, 'height': 50, 'bgra': Uint8List(200 * 50 * 4)},
+    };
+    final calls = fakeWindows(answers);
+    Map<Object?, Object?> shown() => calls.lastWhere((c) => c.method == 'liveShow').arguments as Map<Object?, Object?>;
+    List<String> buttons() => [for (final b in shown()['buttons']! as List) (b as List).first as String];
+    fake.lines = [const ReadLine('আমি বাংলাদেশে থাকি', 90, Rect.fromLTWH(5, 6, 100, 20))];
+
+    await t.runAsync(m.translateScreen);
+    await settle(t);
+    await t.dragFrom(const Offset(100, 100), const Offset(200, 50));
+    await settle(t);
+    expect(m.surface, Surface.main);
+    expect((calls.singleWhere((c) => c.method == 'liveStart').arguments as Map)['left'], greaterThan(-100));
+    expect(shown()['blocks'], [[5, 6, 100, 20, 20, false, 'translated 1: আমি বাংলাদেশে থাকি']]);
+    expect(buttons(), ['Bangla', 'To English', 'Copy', 'Show original', 'Pause', 'Close']);
+
+    // It follows the screen, and English becomes Bangla.
+    fake.lines = [const ReadLine('Where is the station?', 90, Rect.fromLTWH(5, 6, 100, 20))];
+    await t.pump(const Duration(seconds: 2));
+    await settle(t);
+    expect(buttons().take(2), ['English', 'To Bangla']);
+
+    // Nothing is read again while the screen stays the same.
+    answers['liveShot'] = null;
+    final reads = fake.reads;
+    await t.pump(const Duration(seconds: 2));
+    await settle(t);
+    expect(fake.reads, reads);
+
+    await t.runAsync(() => m.live.pressed(2, 0));
+    expect(m.store.list(const HistoryView()).single.preview, 'translated 1: Where is the station?');
+    await t.runAsync(() => m.live.pressed(3, 0));
+    expect(shown()['blocks'], isEmpty);
+
+    // Another target, from its menu.
+    answers['liveShot'] = {'width': 200, 'height': 50, 'bgra': Uint8List(200 * 50 * 4)};
+    final menu = ((shown()['buttons']! as List)[1] as List).skip(2).toList();
+    await t.runAsync(() => m.live.pressed(1, menu.indexOf('French, Français')));
+    await t.pump(const Duration(seconds: 2));
+    await settle(t);
+    expect(buttons()[1], 'To French');
+    expect(m.translateOther, 'fr');
+
+    await t.runAsync(m.translateScreen); // The same shortcut closes it.
+    expect(calls.last.method, 'liveStop');
+    await t.pump(const Duration(seconds: 2));
+  });
+
+  for (final phone in [false, true]) {
+    testWidgets('Translates a clip on a ${phone ? 'phone' : 'PC'}', (t) async {
+      final m = await start(t, phone: phone);
+      await t.tap(find.textContaining('Meeting moved').first);
+      await settle(t);
+      await t.ensureVisible(find.text('Translate'));
+      await t.tap(find.text('Translate'));
+      await settle(t);
+      expect(find.textContaining('translated 1: Meeting moved'), findsOneWidget);
+      expect(find.text('English, found'), findsOneWidget);
+      await shoot(t, '${phone ? 'phone' : 'pc'}-translate-light');
+      await t.enterText(find.widgetWithText(TextField, 'Meeting moved to 3:30 pm, room 204. Bring the printed samples.').last, 'আমি বাংলাদেশে থাকি');
+      await t.pump(const Duration(milliseconds: 500));
+      await settle(t);
+      expect(find.text('translated 1: আমি বাংলাদেশে থাকি'), findsOneWidget);
+      await t.tap(find.text('Copy').last);
+      await settle(t);
+      expect(m.store.list(const HistoryView()).first.preview, 'translated 1: আমি বাংলাদেশে থাকি');
+      expect(t.takeException(), isNull);
+      await t.pump(const Duration(seconds: 4));
+    });
+  }
 
   testWidgets('Every setting has a tip', (t) async {
     final m = await start(t, phone: false);

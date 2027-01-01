@@ -29,6 +29,9 @@ class Native {
   /// Android didn't install the new version.
   static void Function()? onUpdateFailed;
 
+  /// A button of the live translation: its place, and the chosen entry of its menu.
+  static void Function(int button, int item)? onLive;
+
   /// A screen recording ended.
   static void Function(Map<Object?, Object?> result)? onRecorded;
 
@@ -51,6 +54,9 @@ class Native {
             onDisconnect?.call();
           case 'updateFailed':
             onUpdateFailed?.call();
+          case 'live':
+            final [button as int, item as int] = call.arguments as List<Object?>;
+            onLive?.call(button, item);
           case 'recorded':
             onRecorded?.call(call.arguments as Map<Object?, Object?>);
           case 'received':
@@ -183,6 +189,20 @@ class Native {
       _call('showOverlay', {for (final k in ['left', 'top', 'width', 'height']) k: area[k]});
   static Future<String?> recognizeText(Uint8List png) => _call<String>('recognizeText', png);
 
+  /// Shows a frame around a part of the screen, in pixels of the whole desktop, and a bar below
+  /// it. Returns false when Windows is too old to cover the original.
+  static Future<bool> liveStart(Map<String, Object?> area) async => await _call<bool>('liveStart', area) ?? false;
+
+  /// The part of the screen as it is now. Null when it didn't change, unless [always].
+  static Future<Map<String, Object?>?> liveShot({bool always = false}) async =>
+      supported ? _channel.invokeMapMethod<String, Object?>('liveShot', always) : null;
+
+  /// [blocks] have left, top, width, height, height of a line, right to left, and text. [buttons]
+  /// have a name, the chosen entry of their menu, and the menu.
+  static Future<void> liveShow({required List<List<Object>> blocks, required String text, required List<List<Object>> buttons}) =>
+      _call('liveShow', {'blocks': blocks, 'text': text, 'buttons': buttons});
+  static Future<void> liveStop() => _call('liveStop');
+
   /// A bubble near the clock. Choosing it shows [path] in its folder, or opens Copyleaf.
   static Future<void> notify(String title, String text, {String path = ''}) =>
       _call('notify', {'title': title, 'text': text, 'path': path});
@@ -214,7 +234,7 @@ class Hotkey {
 
   static const alt = 1, ctrl = 2, shift = 4, win = 8;
   static const pasteMenu = 1, actions = 2, screenshot = 3, edit = 4, window = 5, screen = 6;
-  static const recordArea = 7, recordWindow = 8, recordScreen = 9, extract = 10;
+  static const recordArea = 7, recordWindow = 8, recordScreen = 9, extract = 10, translate = 11;
 
   static const defaults = [
     Hotkey(pasteMenu, 'Open the paste menu', ctrl | shift, 0x56),
@@ -223,6 +243,7 @@ class Hotkey {
     Hotkey(window, 'Screenshot of the active window', alt, 0x53),
     Hotkey(screen, 'Screenshot of the full screen', alt | shift, 0x53),
     Hotkey(extract, 'Extract text from the screen', alt | shift, 0x54),
+    Hotkey(translate, 'Translate the screen', alt | shift, 0x4c),
     Hotkey(recordArea, 'Record an area, or stop', alt | shift, 0x52),
     Hotkey(recordWindow, 'Record the active window, or stop', alt | shift, 0x57),
     Hotkey(recordScreen, 'Record the full screen, or stop', alt | shift, 0x46),

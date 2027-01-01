@@ -239,6 +239,10 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
       await model.closePopup();
       return model.record(r == null ? CaptureArea.screen : CaptureArea.area, area: r);
     }
+    if (then == 'translate') {
+      await model.closePopup();
+      return model.translateArea(r);
+    }
     try {
       final (png, _) = await (Native.shotPng(r), model.closePopup()).wait;
       if (png == null) return;
@@ -272,7 +276,9 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
       OverlayUse.shot => ('copy', ''),
       OverlayUse.record => ('record', ' to record'),
       OverlayUse.text => ('text', ' with text'),
+      OverlayUse.translate => ('translate', ' to translate'),
     };
+    final oneUse = use == OverlayUse.text || use == OverlayUse.translate;
     final marked = r != null && r.width > 3 && r.height > 3;
     return CallbackShortcuts(
       bindings: {
@@ -282,6 +288,7 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
         const SingleActivator(LogicalKeyboardKey.keyS): () => _finish(marked ? r : null, 'file'),
         const SingleActivator(LogicalKeyboardKey.keyE): () => _finish(marked ? r : null, 'edit'),
         const SingleActivator(LogicalKeyboardKey.keyT): () => _finish(marked ? r : null, 'text'),
+        const SingleActivator(LogicalKeyboardKey.keyL): () => _finish(marked ? r : null, 'translate'),
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _nudge(-1, 0),
         const SingleActivator(LogicalKeyboardKey.arrowRight): () => _nudge(1, 0),
         const SingleActivator(LogicalKeyboardKey.arrowUp): () => _nudge(0, -1),
@@ -300,10 +307,10 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
                 _to = null;
               }),
               onPanUpdate: (d) => setState(() => _to = d.localPosition),
-              // Text needs no choice after the area.
+              // Text and translations need no choice after the area.
               onPanEnd: (_) {
                 final a = _rect;
-                if (use == OverlayUse.text && a != null && a.width > 3 && a.height > 3) _finish(a, 'text');
+                if (oneUse && a != null && a.width > 3 && a.height > 3) _finish(a, first);
               },
               child: CustomPaint(painter: _ShadePainter(r, c.accent)),
             ),
@@ -320,9 +327,9 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
                 top: r.top > 30 ? r.top - 30 : r.top + 4,
                 child: _panel(c, Text('${(r.width * ratio).round()} × ${(r.height * ratio).round()}', style: mono.copyWith(color: c.text))),
               ),
-            if (marked && use != OverlayUse.text)
+            if (marked && !oneUse)
               Positioned(
-                left: r.left.clamp(8, math.max(8, size.width - (use == OverlayUse.shot ? 540 : 180))),
+                left: r.left.clamp(8, math.max(8, size.width - (use == OverlayUse.shot ? 670 : 180))),
                 top: r.bottom + 60 < size.height ? r.bottom + 8 : math.max(8, r.bottom - 60),
                 child: _panel(
                     c,
@@ -334,6 +341,7 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
                               ('Save (S)', Icons.save_alt, 'file'),
                               ('Edit (E)', Icons.draw_outlined, 'edit'),
                               ('Text (T)', Icons.document_scanner_outlined, 'text'),
+                              ('Translate (L)', Icons.translate, 'translate'),
                               ('Record (R)', Icons.fiber_manual_record, 'record'),
                             ])
                         TextButton.icon(

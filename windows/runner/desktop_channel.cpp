@@ -21,6 +21,7 @@ namespace {
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kRecorded = WM_APP + 2;
 constexpr UINT kBubbleClick = WM_APP + 3;
+constexpr UINT kLivePress = WM_APP + 60;
 constexpr UINT_PTR kClipboardTimer = 101;
 constexpr UINT_PTR kUncloakTimer = 102;
 constexpr UINT_PTR kSoundTimer = 103;
@@ -351,6 +352,9 @@ std::optional<LRESULT> DesktopChannel::HandleMessage(UINT message,
     case kRecorded:
       Recorded(wparam);
       return 0;
+    case kLivePress:
+      Send("live", Value(EncodableList{Value(static_cast<int>(wparam)), Value(static_cast<int>(lparam))}));
+      return 0;
     case kBubbleClick:
       if (notified_.empty() || !ShowInFolder(notified_)) ShowMain();
       return 0;
@@ -576,6 +580,32 @@ void DesktopChannel::SetHotkeys(const EncodableList& keys, Result* result) {
   result->Success(EncodableValue(failed));
 }
 
+// Blocks are [left, top, width, height, line, right to left, text], and buttons are
+// [name, chosen, menu...].
+void DesktopChannel::ShowLive(const EncodableMap& what) {
+  std::vector<Live::Block> blocks;
+  for (const auto& v : Arg<EncodableList>(what, "blocks", {})) {
+    const auto& b = std::get<EncodableList>(v);
+    auto n = [&b](int i) { return std::get<int>(b[i]); };
+    blocks.push_back({{n(0), n(1), n(0) + n(2), n(1) + n(3)},
+                      n(4),
+                      clip::Widen(std::get<std::string>(b[6])),
+                      std::get<bool>(b[5]),
+                      0,
+                      0});
+  }
+  std::vector<Live::Button> buttons;
+  for (const auto& v : Arg<EncodableList>(what, "buttons", {})) {
+    const auto& b = std::get<EncodableList>(v);
+    Live::Button out;
+    out.name = clip::Widen(std::get<std::string>(b[0]));
+    out.chosen = std::get<int>(b[1]);
+    for (size_t i = 2; i < b.size(); ++i) out.menu.push_back(clip::Widen(std::get<std::string>(b[i])));
+    buttons.push_back(std::move(out));
+  }
+  live_.Show(std::move(blocks), clip::Widen(Arg<std::string>(what, "text", "")), std::move(buttons));
+}
+
 void DesktopChannel::Handle(const flutter::MethodCall<Value>& call,
                             std::unique_ptr<Result> result) {
   const std::string& name = call.method_name();
@@ -678,6 +708,31 @@ void DesktopChannel::Handle(const flutter::MethodCall<Value>& call,
     part.bottom = part.top + Arg<int>(*map, "height", shot_->height);
     return AnswerPng(std::make_shared<clip::Pixels>(clip::Crop(*shot_, part)),
                      std::move(result), false);
+  }
+  if (name == "liveStart" && map) {
+    RECT r;
+    r.left = Arg<int>(*map, "left", 0);
+    r.top = Arg<int>(*map, "top", 0);
+    r.right = r.left + Arg<int>(*map, "width", 0);
+    r.bottom = r.top + Arg<int>(*map, "height", 0);
+    return result->Success(Value(live_.Start(window_, kLivePress, r, dark_)));
+  }
+  if (name == "liveShot") {
+    clip::Pixels shot;
+    if (!live_.Shot(flag && *flag, &shot)) return result->Success();
+    return result->Success(Value(EncodableMap{
+        {Value("width"), Value(shot.width)},
+        {Value("height"), Value(shot.height)},
+        {Value("bgra"), Value(std::move(shot.bgra))},
+    }));
+  }
+  if (name == "liveShow" && map) {
+    ShowLive(*map);
+    return result->Success();
+  }
+  if (name == "liveStop") {
+    live_.Stop();
+    return result->Success();
   }
   if (name == "stepAside") {
     StepAside();

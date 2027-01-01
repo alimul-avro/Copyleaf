@@ -178,6 +178,9 @@ class Store {
       }
     }
     final s = Store._(db, key, deviceName, isPhone);
+    // Many quick copies can be stamped a little ahead of the clock. New ones go above them.
+    final newest = db.select('SELECT MAX(pos) AS n FROM clips WHERE folder IS NULL AND pinned=0 AND deleted=0').first['n'] as int? ?? 0;
+    if (newest < DateTime.now().millisecondsSinceEpoch + 60000) s._lastStamp = newest;
     await s._loadFolders();
     await s._loadFirst();
     return s;
