@@ -1,4 +1,4 @@
-# Builds leaf: translation, and reading text in pictures. Windows and Android use the same code.
+# Builds leaf: translation, and reading text in pictures. The Windows app uses it.
 cmake_minimum_required(VERSION 3.18)
 if(POLICY CMP0135)
   cmake_policy(SET CMP0135 NEW)

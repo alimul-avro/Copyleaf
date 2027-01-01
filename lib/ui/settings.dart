@@ -264,7 +264,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 _Row('Folder for recordings', m.recordingFolder,
                     OutlinedButton(onPressed: () => attempt(context, m.chooseRecordingFolder), child: const Text('Change'))),
               ]),
-            const _LanguageSection(),
+            if (!Native.isPhone) const _LanguageSection(),
             if (!Native.isPhone)
               _Section('Shortcuts', [
                 for (final k in m.hotkeys)
@@ -380,8 +380,7 @@ class _LanguageSectionState extends State<_LanguageSection> {
                 if (v != null) m.readLanguages = v;
               },
               child: const Text('Change'))),
-      if (!Native.isPhone)
-        _Row(
+      _Row(
             'Show live translations',
             'When you translate a part of the screen.',
             DropdownButton<bool>(

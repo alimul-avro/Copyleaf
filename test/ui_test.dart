@@ -466,36 +466,44 @@ void main() {
     await t.pump(const Duration(seconds: 4));
   });
 
-  testWidgets('Another app on the phone sends text to translate', (t) async {
-    final m = await start(t, phone: true);
-    m.toTranslate.value = (text: 'Where is the station?', png: null);
+  testWidgets('Translates a clip on a PC', (t) async {
+    final m = await start(t, phone: false);
+    await t.tap(find.textContaining('Meeting moved').first);
     await settle(t);
-    expect(find.text('translated 1: Where is the station?'), findsOneWidget);
-    expect(m.toTranslate.value, isNull);
+    await t.ensureVisible(find.text('Translate'));
+    await t.tap(find.text('Translate'));
+    await settle(t);
+    expect(find.textContaining('translated 1: Meeting moved'), findsOneWidget);
+    expect(find.text('English, found'), findsOneWidget);
+    await shoot(t, 'pc-translate-light');
+    await t.enterText(find.widgetWithText(TextField, 'Meeting moved to 3:30 pm, room 204. Bring the printed samples.').last, 'আমি বাংলাদেশে থাকি');
+    await t.pump(const Duration(milliseconds: 500));
+    await settle(t);
+    expect(find.text('translated 1: আমি বাংলাদেশে থাকি'), findsOneWidget);
+    await t.tap(find.text('Copy').last);
+    await settle(t);
+    expect(m.store.list(const HistoryView()).first.preview, 'translated 1: আমি বাংলাদেশে থাকি');
+    expect(t.takeException(), isNull);
+    await t.pump(const Duration(seconds: 4));
   });
 
-  for (final phone in [false, true]) {
-    testWidgets('Translates a clip on a ${phone ? 'phone' : 'PC'}', (t) async {
-      final m = await start(t, phone: phone);
-      await t.tap(find.textContaining('Meeting moved').first);
-      await settle(t);
-      await t.ensureVisible(find.text('Translate'));
-      await t.tap(find.text('Translate'));
-      await settle(t);
-      expect(find.textContaining('translated 1: Meeting moved'), findsOneWidget);
-      expect(find.text('English, found'), findsOneWidget);
-      await shoot(t, '${phone ? 'phone' : 'pc'}-translate-light');
-      await t.enterText(find.widgetWithText(TextField, 'Meeting moved to 3:30 pm, room 204. Bring the printed samples.').last, 'আমি বাংলাদেশে থাকি');
-      await t.pump(const Duration(milliseconds: 500));
-      await settle(t);
-      expect(find.text('translated 1: আমি বাংলাদেশে থাকি'), findsOneWidget);
-      await t.tap(find.text('Copy').last);
-      await settle(t);
-      expect(m.store.list(const HistoryView()).first.preview, 'translated 1: আমি বাংলাদেশে থাকি');
-      expect(t.takeException(), isNull);
-      await t.pump(const Duration(seconds: 4));
-    });
-  }
+  testWidgets('The phone reads a picture, but has no translation of its own', (t) async {
+    final m = await start(t, phone: true, clips: false);
+    fakeWindows({'recognizeText': 'Room 204'});
+    Native.isWindows = false;
+    await t.runAsync(() => m.store.add({'png': img.encodePng(img.Image(width: 300, height: 90))}));
+    await settle(t);
+    await t.tap(find.textContaining('Image').first);
+    await settle(t);
+    expect(find.text('Translate'), findsNothing);
+    await t.tap(find.text('Extract text'));
+    await settle(t);
+    expect(m.store.list(const HistoryView()).first.preview, 'Room 204');
+    await t.pump(const Duration(seconds: 4));
+    await t.tap(find.text('Settings'));
+    await settle(t);
+    expect(find.text('Translation and text in pictures', skipOffstage: false), findsNothing);
+  });
 
   testWidgets('Every setting has a tip', (t) async {
     final m = await start(t, phone: false);

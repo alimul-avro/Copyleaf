@@ -33,22 +33,6 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        externalNativeBuild {
-            cmake {
-                arguments += "-DANDROID_STL=c++_static"
-                targets += "leaf"
-                // As in the release. Building it for emulators too takes minutes.
-                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-            }
-        }
-    }
-
-    // Translation and reading text in pictures.
-    externalNativeBuild {
-        cmake {
-            path = file("../../native/CMakeLists.txt")
-            version = "3.22.1"
-        }
     }
 
     signingConfigs {

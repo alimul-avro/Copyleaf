@@ -78,6 +78,9 @@ flutter:
         - asset: assets/fonts/IBMPlexMono-Regular.ttf
   assets:
     - assets/sounds/
-    - assets/languages/
+    # Only the Windows app translates.
+    - path: assets/languages/
+      platforms:
+        - windows
     - assets/fonts/InstrumentSans-OFL.txt
     - assets/fonts/IBMPlexMono-OFL.txt

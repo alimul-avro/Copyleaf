@@ -29,9 +29,9 @@ You copy a second thing and the first one is gone. Copyleaf keeps a history of w
 | Password for a folder | Yes | Yes |
 | **Paste menu** over other apps | Yes | |
 | **Text actions:** change case, clean up, sort, convert, calculate | Yes | Yes |
-| **Translate** text and pictures, 58 languages, offline after the first time | Yes | Yes |
+| **Translate** text and pictures, 58 languages, offline after the first time | Yes | |
 | **Live translation** over any part of the screen | Yes | |
-| Search the web, read aloud | Yes | Yes |
+| Translate in the browser, search the web, read aloud | Yes | Yes |
 | Text editor and picture editor | Yes | Yes |
 | **Save as** a file | Every clip | Text and pictures |
 | **Screenshots** of an area, the active window or the full screen | Yes | Can be saved for you* |
@@ -118,7 +118,7 @@ Record an area, a window or the full screen to an MP4 video. Pause, go on and st
 
 ### Copy text that you can't select
 
-Press **Alt + Shift + T** and drag over text in a picture, a video or a window. Copyleaf reads it on your PC, without limits or internet. Bangla and English come with the app, and you can add more languages in Settings. On your phone, open a screenshot and choose **Extract text**.
+Press **Alt + Shift + T** and drag over text in a picture, a video or a window. Copyleaf reads it on your PC, without limits or internet. Bangla and English come with the app, and you can add more languages in Settings. On your phone, open a screenshot and choose **Extract text** to copy text in Latin letters.
 
 ![Two lines of text marked on the screen, and the bubble that shows the copied text](docs/images/extract-text.webp)
 
@@ -128,7 +128,7 @@ Press **Alt + Shift + L** and drag over text in any of 58 languages: a video, a 
 
 To translate text in any app, select it and press **Alt + Shift + D**. With nothing selected, the same keys translate what you copied last, also a screenshot. While you take a screenshot, mark the area and press **L**.
 
-On the phone, select text in an app and choose **Translate with Copyleaf**, or share a screenshot to it. You can also open any text or picture clip and choose **Translate**.
+You can also open any text or picture clip and choose **Translate**. The phone app opens a translation in the browser instead.
 
 It is free, needs no account, and has no limits. Copyleaf downloads a language the first time you use it, about 15 to 35 MB, and then translates on your device without the internet. Translations by a computer can contain mistakes, so check the ones that matter.
 

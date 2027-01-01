@@ -56,24 +56,6 @@
                 <data android:mimeType="text/plain"/>
             </intent-filter>
         </activity>
-        <!-- A second choice in the share menu and the menu of selected text. -->
-        <activity-alias
-            android:name=".Translate"
-            android:targetActivity=".MainActivity"
-            android:exported="true"
-            android:label="Translate with Copyleaf">
-            <intent-filter>
-                <action android:name="android.intent.action.SEND"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <data android:mimeType="text/plain"/>
-                <data android:mimeType="image/*"/>
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.PROCESS_TEXT"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <data android:mimeType="text/plain"/>
-            </intent-filter>
-        </activity-alias>
         <service
             android:name=".SaveTileService"
             android:exported="true"

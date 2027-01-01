@@ -417,12 +417,6 @@ class AppModel extends ChangeNotifier {
         }
         return;
       }
-      if (m['translate'] == true) {
-        final png = m['image'];
-        if (m.containsKey('image') && png is! Uint8List) return say("This picture can't be opened.");
-        toTranslate.value = (text: m['text'] as String? ?? '', png: png as Uint8List?);
-        return;
-      }
       if (m['text'] case final String s when s.trim().isNotEmpty) {
         await store.add(textClip(s));
         unawaited(playCopySound());
@@ -581,8 +575,8 @@ class AppModel extends ChangeNotifier {
   /// A clip that the main window should open in the editor.
   final editRequests = StreamController<Clip>.broadcast();
 
-  /// What the translation window or page should open with.
-  final toTranslate = ValueNotifier<({String text, Uint8List? png})?>(null);
+  /// What the translation popup opens with.
+  ({String text, Uint8List? png})? toTranslate;
 
   /// Translates the selection of any program, or the latest clip when there is none.
   Future<void> translateAnything() async {
@@ -602,7 +596,7 @@ class AppModel extends ChangeNotifier {
     final latest = store.list(const HistoryView()).firstOrNull;
     if ((Store.textOf(f) ?? '').trim().isEmpty && f['png'] == null && latest != null) f = await store.formats(latest.id);
     final text = f['files'] == null ? Store.textOf(f)?.trim() ?? '' : '';
-    toTranslate.value = (text: text, png: text.isEmpty ? f['png'] : null);
+    toTranslate = (text: text, png: text.isEmpty ? f['png'] : null);
     surface = Surface.translate;
     notifyListeners();
     await Native.showPopup(520, 500);
@@ -650,7 +644,7 @@ class AppModel extends ChangeNotifier {
     surface = Surface.main;
     if (screenshot case final s?) unawaited(MemoryImage(s).evict()); // It is as large as the screen.
     screenshot = null;
-    toTranslate.value = null;
+    toTranslate = null;
     notifyListeners();
     await Native.closePopup();
   }
@@ -716,14 +710,16 @@ class AppModel extends ChangeNotifier {
 
   Future<void> extractText(Uint8List png) async {
     try {
-      final f = textClip(await readPicture(await Translator.decode(png), png));
+      final text = Native.isPhone ? await Native.recognizeText(png) : await readPicture(await Translator.decode(png), png);
+      if (text == null) return;
+      final f = textClip(text);
       await store.add(f);
       if (!await Native.writeClipboard(f)) return say("The text can't be copied");
       unawaited(playCopySound());
       say('Text copied');
       _bubble('Text copied', utf8.decode(f['text']!));
     } on Exception catch (e) {
-      final why = e is LangError ? e.message : "The text in this picture can't be read.";
+      final why = switch (e) { LangError(:final message) || PlatformException(:final String message) => message, _ => "The text in this picture can't be read." };
       say(why);
       _bubble('No text copied', why);
     }
@@ -800,13 +796,13 @@ class AppModel extends ChangeNotifier {
     } on LangError catch (e) {
       problem = e;
     }
-    // Windows and Android read English text themselves, a little better.
+    // Windows reads English text itself, a little better.
     if (png != null) {
       try {
         final own = await Native.recognizeText(png);
         if (own != null && own.trim().isNotEmpty) return own;
       } on PlatformException {
-        // They have no reader here, or found nothing.
+        // It has no reader here, or found nothing.
       }
     }
     if (text.isNotEmpty) return text;

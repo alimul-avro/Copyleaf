@@ -18,6 +18,7 @@ void main() {
     for (final (font, file) in const [('Instrument Sans', 'InstrumentSans-OFL.txt'), ('IBM Plex Mono', 'IBMPlexMono-OFL.txt')]) {
       yield LicenseEntryWithLineBreaks([font], await rootBundle.loadString('assets/fonts/$file'));
     }
+    if (Native.isPhone) return;
     yield LicenseEntryWithLineBreaks(['Languages'], await rootBundle.loadString('assets/languages/LANGUAGES-LICENSES.txt'));
   });
   runApp(const Start());
@@ -140,7 +141,7 @@ class _CopyleafAppState extends State<CopyleafApp> {
                 Surface.main => null,
                 Surface.pasteMenu => const PasteMenu(),
                 Surface.actions => Scaffold(body: ActionList(m.actionClip!, popup: true, onDone: m.closePopup)),
-                Surface.translate => TranslatePopup(m.toTranslate.value, onDone: m.closePopup),
+                Surface.translate => TranslatePopup(m.toTranslate, onDone: m.closePopup),
                 Surface.capture => const CaptureOverlay(),
               };
               return Stack(fit: StackFit.expand, children: [

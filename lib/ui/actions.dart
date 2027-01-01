@@ -46,8 +46,10 @@ List<ClipAction> actionsFor(BuildContext context, AppModel model, Clip clip, For
       add('Suggested', 'Send an email', Icons.mail_outline,
           () => web(Uri.parse('mailto:${mails.map(Uri.encodeComponent).join(',')}')));
     }
-    if (!popup) add('Translate', 'Translate…', Icons.translate, () => showTranslate(context, text: text));
-    add('Translate', 'Translate and copy', Icons.g_translate, () => model.translateAndCopy(text));
+    if (!Native.isPhone) {
+      if (!popup) add('Translate', 'Translate…', Icons.translate, () => showTranslate(context, text: text));
+      add('Translate', 'Translate and copy', Icons.g_translate, () => model.translateAndCopy(text));
+    }
     if (html != null) {
       add('Formatting', 'Remove formatting', Icons.format_clear, () => model.addResult(textClip(text)));
       add('Formatting', 'Simplify formatting', Icons.format_paint_outlined, () {
@@ -109,7 +111,7 @@ List<ClipAction> actionsFor(BuildContext context, AppModel model, Clip clip, For
     if (Native.isWindows || Native.isPhone) {
       add('Picture', 'Extract text', Icons.document_scanner_outlined, () => model.extractText(png));
     }
-    if (!popup) add('Picture', 'Translate the picture…', Icons.translate, () => showTranslate(context, png: png));
+    if (!popup && !Native.isPhone) add('Picture', 'Translate the picture…', Icons.translate, () => showTranslate(context, png: png));
     for (final a in imageActions) {
       add('Picture', a.name, Icons.auto_fix_high, () async => model.addResult({'png': await a.apply(png)}));
     }
@@ -366,12 +368,12 @@ class _ClipDetailState extends State<ClipDetail> {
     final quick = f == null
         ? const <ClipAction>[]
         : actionsFor(host, model, clip, f)
-            .where((a) => const {
-                  'Open in browser', 'Send an email', 'Remove formatting', 'Translate…', 'Translate the picture…', 'Google', //
+            .where((a) => {
+                  'Open in browser', 'Send an email', 'Remove formatting', 'Translate…', 'Translate the picture…', 'Google', if (Native.isPhone) 'Google Translate', //
                   'Read aloud', 'Extract text', 'Draw and crop…', 'Grayscale', 'Share', 'Open in its app', 'Save as…', 'Show in folder',
                 }.contains(a.name) || clip.kind == ClipKind.files && a.name.startsWith('Open '))
             .toList();
-    String chip(ClipAction a) => switch (a.name) { 'Translate…' || 'Translate the picture…' => 'Translate', 'Google' => 'Search the web', final n => n };
+    String chip(ClipAction a) => switch (a.name) { 'Translate…' || 'Translate the picture…' || 'Google Translate' => 'Translate', 'Google' => 'Search the web', final n => n };
     final buttons = Row(spacing: 8, children: [
       Expanded(
         child: FilledButton.icon(

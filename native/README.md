@@ -1,7 +1,7 @@
 # leaf
 
 The part of Copyleaf that translates, and that reads the text in pictures. It works on the device
-itself. Windows gets `leaf.dll` and Android gets `libleaf.so`, from the same code.
+itself. Windows gets `leaf.dll`. The code also builds for Android (`libleaf.so`), but the phone app doesn't use it now.
 
 | File | What it does |
 | --- | --- |
