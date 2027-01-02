@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:copyleaf/app_model.dart';
+import 'package:copyleaf/core/device_names.dart';
 import 'package:copyleaf/core/features.dart';
 import 'package:copyleaf/core/save_files.dart';
 import 'package:copyleaf/core/store.dart';
@@ -17,6 +18,7 @@ import 'package:copyleaf/sync/lan_sync.dart';
 import 'package:copyleaf/ui/files/browser.dart';
 import 'package:copyleaf/ui/files/storage.dart';
 import 'package:copyleaf/ui/popups.dart';
+import 'package:copyleaf/ui/timeline.dart';
 import 'package:copyleaf/ui/settings.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -651,6 +653,92 @@ void main() {
     await t.runAsync(() => d.delete(recursive: true));
     await t.runAsync(() => from.delete(recursive: true));
   }, skip: !Platform.isWindows);
+
+  for (final phone in [false, true]) {
+    testWidgets('Clips of several devices are below their names, on a ${phone ? 'phone' : 'PC'}', (t) async {
+      final m = await start(t, phone: phone), own = m.store.deviceName;
+      expect(find.byTooltip('Rename this device'), findsNothing);
+      await t.runAsync(() async {
+        m.store.deviceName = 'SM-A556E';
+        await m.store.add(textClip('From the other phone'));
+        m.store.deviceName = own;
+      });
+      await settle(t);
+      expect(find.byTooltip('Rename this device'), findsNWidgets(2));
+      expect(find.text('SM-A556E'), findsOneWidget);
+      expect(find.text('Show all from $own'), findsOneWidget);
+      await t.tap(find.byTooltip('Rename this device').first);
+      await settle(t);
+      await t.enterText(find.byType(TextField).last, 'My phone');
+      await t.tap(find.text('OK').evaluate().isEmpty ? find.byType(FilledButton).last : find.text('OK'));
+      await settle(t);
+      expect(find.text('My phone'), findsOneWidget);
+      expect(find.text('SM-A556E'), findsNothing);
+      await shoot(t, '${phone ? 'phone' : 'pc'}-groups-light');
+      // Its own new name belongs to the same device, and the name that was chosen here stays.
+      DeviceNames.arrived('SM-A556E', 'Galaxy');
+      expect(DeviceNames.of('Galaxy'), 'My phone');
+      await t.tap(find.text('My phone'));
+      await settle(t);
+      expect(find.descendant(of: find.byType(TimelineRow), matching: find.text('From the other phone')), findsNothing);
+      await t.runAsync(() => m.renameDevice(own, 'Mine'));
+      await settle(t);
+      expect(m.store.deviceName, 'Mine');
+      expect(find.text('Mine'), findsOneWidget);
+      m.groupDevices = false;
+      await settle(t);
+      expect(find.byTooltip('Rename this device'), findsNothing);
+      await t.runAsync(() => m.turn(Feature.connect, false));
+    });
+  }
+
+  testWidgets('Shortcuts inside Copyleaf can be changed', (t) async {
+    final d = someFiles(), m = await start(t, phone: false);
+    expect([for (final g in Hotkey.inside.values) ...g].where((a) => m.usedBy(a) != null).map((a) => a.name), isEmpty);
+    await t.tap(find.text('Settings'));
+    await settle(t);
+    await t.scrollUntilVisible(find.text('Shortcuts inside Copyleaf'), 300, scrollable: find.byType(Scrollable).last);
+    await t.ensureVisible(find.text('Shortcuts inside Copyleaf'));
+    await settle(t);
+    await t.tap(find.descendant(of: find.ancestor(of: find.text('Shortcuts inside Copyleaf'), matching: find.byWidgetPredicate((w) => '${w.runtimeType}' == '_Row')), matching: find.text('Change')));
+    await settle(t);
+    await shoot(t, 'pc-keys-light');
+    await t.scrollUntilVisible(find.text('F2'), 200, scrollable: find.byType(Scrollable).last);
+    await t.ensureVisible(find.text('F2'));
+    await settle(t);
+    await t.tap(find.text('F2'));
+    await settle(t);
+    // These keys already refresh the list.
+    await t.sendKeyEvent(LogicalKeyboardKey.f5);
+    await settle(t);
+    expect(find.textContaining('uses these keys'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.f6);
+    await settle(t);
+    await t.tap(find.text('Save'));
+    await settle(t);
+    expect(m.keyOf(Hotkey.rename).label, 'F6');
+    m.work.close(m.work.current!);
+    await settle(t);
+    await t.tap(find.text('Files').first);
+    await until(t, () => find.byType(Browser).evaluate().isNotEmpty);
+    final pane = t.widget<Browser>(find.byType(Browser)).pane;
+    unawaited(pane.go((device: null, path: d.path)));
+    await until(t, () => pane.entries.length == 3);
+    expect(find.byTooltip('Rename (F6)'), findsOneWidget);
+    await t.tap(find.text('notes.txt'));
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.f2);
+    await settle(t);
+    expect(find.byType(AlertDialog), findsNothing);
+    await t.sendKeyEvent(LogicalKeyboardKey.f6);
+    await settle(t);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await settle(t);
+    await t.runAsync(() => m.turn(Feature.files, false));
+    await settle(t);
+    await t.runAsync(() => d.delete(recursive: true));
+  });
 
   for (final phone in [false, true]) {
     testWidgets('Sharing a ${phone ? 'phone' : 'PC'} opens everything, or only what is picked', (t) async {

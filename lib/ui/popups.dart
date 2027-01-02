@@ -10,6 +10,7 @@ import '../core/text_actions.dart';
 import '../platform/native.dart';
 import 'theme.dart';
 import 'timeline.dart';
+import 'common.dart';
 
 /// Opens at the cursor. Enter or a click pastes, and Shift, Ctrl and Alt change how.
 class PasteMenu extends StatefulWidget {
@@ -291,12 +292,12 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): AppScope.read(context).closePopup,
-        const SingleActivator(LogicalKeyboardKey.enter): () => _finish(marked ? r : null, first),
-        const SingleActivator(LogicalKeyboardKey.keyR): () => can('record') ? _finish(marked ? r : null, 'record') : null,
-        const SingleActivator(LogicalKeyboardKey.keyS): () => _finish(marked ? r : null, 'file'),
-        const SingleActivator(LogicalKeyboardKey.keyE): () => _finish(marked ? r : null, 'edit'),
-        const SingleActivator(LogicalKeyboardKey.keyT): () => can('text') ? _finish(marked ? r : null, 'text') : null,
-        const SingleActivator(LogicalKeyboardKey.keyL): () => can('translate') ? _finish(marked ? r : null, 'translate') : null,
+        Press(m, Hotkey.shotDone): () => _finish(marked ? r : null, first),
+        Press(m, Hotkey.shotRecord): () => can('record') ? _finish(marked ? r : null, 'record') : null,
+        Press(m, Hotkey.shotFile): () => _finish(marked ? r : null, 'file'),
+        Press(m, Hotkey.shotEdit): () => _finish(marked ? r : null, 'edit'),
+        Press(m, Hotkey.shotText): () => can('text') ? _finish(marked ? r : null, 'text') : null,
+        Press(m, Hotkey.shotTranslate): () => can('translate') ? _finish(marked ? r : null, 'translate') : null,
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _nudge(-1, 0),
         const SingleActivator(LogicalKeyboardKey.arrowRight): () => _nudge(1, 0),
         const SingleActivator(LogicalKeyboardKey.arrowUp): () => _nudge(0, -1),
@@ -327,7 +328,7 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
                 left: 0,
                 right: 0,
                 top: 40,
-                child: Center(child: _panel(c, Text('Drag to choose an area$purpose. Press Enter for the full screen, or Esc to cancel.'))),
+                child: Center(child: _panel(c, Text('Drag to choose an area$purpose. ${m.keyOf(Hotkey.shotDone).enabled ? 'Press ${m.keyLabel(Hotkey.shotDone)} for the full screen, or' : 'Press'} Esc to cancel.'))),
               ),
             if (r != null)
               Positioned(

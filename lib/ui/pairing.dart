@@ -152,7 +152,7 @@ Future<void> askToJoin(BuildContext context, LanPlace place) async {
           builder: (_) => AskDialog(ask, onAnswer: (yes) => answer.isCompleted ? null : answer.complete(yes)));
       return answer.future;
     });
-    model.say('Connected to ${d.name}');
+    model.say('Connected to ${d.label}');
   });
   if (ok) {
     model.nearby = [];

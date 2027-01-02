@@ -59,9 +59,9 @@ class _PlacesListState extends State<PlacesList> {
 
   void _device(LanDevice d) {
     final why = !d.connected
-        ? '${d.name} is not connected now. Open Copyleaf on it, on the same Wi-Fi or network.'
+        ? '${d.label} is not connected now. Open Copyleaf on it, on the same Wi-Fi or network.'
         : d.filesPort == null
-            ? '${d.name} shares nothing yet. On that device, open Files, then Sharing, and turn it on. It also needs the newest Copyleaf.'
+            ? '${d.label} shares nothing yet. On that device, open Files, then Sharing, and turn it on. It also needs the newest Copyleaf.'
             : null;
     if (why == null) return widget.onSpot((device: d.peerId ?? d.id, path: ''));
     unawaited(showDialog<void>(
@@ -153,7 +153,7 @@ class _PlacesListState extends State<PlacesList> {
                 full: r.total == null || r.total == 0 ? null : 1 - r.free! / r.total!),
           title('My devices'),
           for (final d in hub.devices)
-            row(d.isPhone ? Icons.smartphone : Icons.desktop_windows_outlined, d.name, () => _device(d),
+            row(d.isPhone ? Icons.smartphone : Icons.desktop_windows_outlined, d.label, () => _device(d),
                 on: widget.tool == null && widget.spot != null && widget.spot!.device == (d.peerId ?? d.id),
                 dim: d.filesPort == null,
                 note: !d.connected ? 'Not connected' : d.filesPort == null ? 'Shares nothing yet' : 'Connected'),

@@ -10,6 +10,7 @@ import '../core/store.dart';
 import 'common.dart';
 import 'theme.dart';
 import 'workspace.dart';
+import '../platform/native.dart';
 
 Future<void> openEditor(BuildContext context, AppModel model, Clip clip) async {
   final Formats f;
@@ -91,7 +92,7 @@ class _TextEditorState extends State<TextEditor> {
         }
       },
       child: CallbackShortcuts(
-        bindings: {const SingleActivator(LogicalKeyboardKey.keyS, control: true): _save},
+        bindings: {Press(AppScope.read(context), Hotkey.save): _save},
         child: Scaffold(
           appBar: AppBar(
             title: Text(widget.clip == null ? 'New clip' : 'Edit clip', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 20)),

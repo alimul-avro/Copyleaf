@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Clip, View;
 
 import '../app_model.dart';
@@ -102,8 +101,8 @@ class _HomeState extends State<Home> {
     final clip = view == null ? null : (picked != null && clips.any((x) => x.id == picked.id) ? picked : clips.firstOrNull);
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyF, control: true): _search.requestFocus,
-        const SingleActivator(LogicalKeyboardKey.keyN, control: true): () => _write(folder?.id),
+        Press(m, Hotkey.search): _search.requestFocus,
+        Press(m, Hotkey.newClip): () => _write(folder?.id),
       },
       child: Focus(
         autofocus: true,
@@ -466,7 +465,7 @@ class _DevicesCard extends StatelessWidget {
             const SizedBox(height: 40),
         ]),
         for (final d in m.lan.devices.take(4))
-          row(d.isPhone ? Icons.smartphone : Icons.desktop_windows_outlined, d.name, lanStatus(d), d.connected),
+          row(d.isPhone ? Icons.smartphone : Icons.desktop_windows_outlined, d.label, lanStatus(d), d.connected),
         if (m.lan.devices.isNotEmpty && !m.syncOn)
           TextButton(onPressed: onOpen, child: const Text('Manage devices'))
         else if (m.syncOn) ...[

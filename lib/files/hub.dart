@@ -314,7 +314,7 @@ class FilesHub extends ChangeNotifier {
     final all = [
       if (m.on(Feature.connect))
         for (final d in m.lan.pairs)
-          Peer(id: d.id, peer: d.peerId ?? d.id, name: d.name, key: LanSync.filesKey(d), phone: d.isPhone, host: d.connected ? d.host : null, port: d.filesPort)
+          Peer(id: d.id, peer: d.peerId ?? d.id, name: d.label, key: LanSync.filesKey(d), phone: d.isPhone, host: d.connected ? d.host : null, port: d.filesPort)
               .toJson(),
     ];
     if (jsonEncode(all) case final now when now != _peers) {
@@ -405,7 +405,7 @@ class FilesHub extends ChangeNotifier {
 
   List<LanDevice> get devices => m.on(Feature.connect) ? m.lan.devices : const [];
   LanDevice? device(String? id) => id == null ? null : devices.where((d) => (d.peerId ?? d.id) == id).firstOrNull;
-  String deviceName(String? id) => id == null ? (Native.isPhone ? 'This phone' : 'This PC') : device(id)?.name ?? 'Device';
+  String deviceName(String? id) => id == null ? (Native.isPhone ? 'This phone' : 'This PC') : device(id)?.label ?? 'Device';
 
   final _shared = <String, Root>{};
   List<({String path, String name})> _drives = [];

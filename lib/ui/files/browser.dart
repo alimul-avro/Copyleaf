@@ -166,47 +166,52 @@ class _BrowserState extends State<Browser> {
               onPopInvokedWithResult: (popped, _) => popped || behindTab(context) ? null : _back(),
               child: content);
         }
-        return CallbackShortcuts(
-          bindings: {
-            const SingleActivator(LogicalKeyboardKey.keyF, control: true): _startSearch,
-            const SingleActivator(LogicalKeyboardKey.keyN, control: true, shift: true): act.newFolder,
-            const SingleActivator(LogicalKeyboardKey.f5): () => unawaited(pane.load()),
-            const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true): pane.back,
-            const SingleActivator(LogicalKeyboardKey.arrowRight, alt: true): pane.forward,
-            const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): pane.up,
-          },
-          child: Focus(focusNode: _focus, autofocus: widget.other == null, onKeyEvent: (_, e) => _key(e, act), child: content),
-        );
+        return Focus(focusNode: _focus, autofocus: widget.other == null, onKeyEvent: (_, e) => _key(e, act), child: content);
       });
 
   KeyEventResult _key(KeyEvent e, FileActions act) {
-    if (e is KeyUpEvent || _searchFocus.hasFocus) return KeyEventResult.ignored;
-    final k = HardwareKeyboard.instance, ctrl = k.isControlPressed, shift = k.isShiftPressed, what = pane.chosen;
-    if (k.isAltPressed) return KeyEventResult.ignored;
-    final VoidCallback? run = switch (e.logicalKey) {
-      LogicalKeyboardKey.arrowDown => () => _move(1),
-      LogicalKeyboardKey.arrowUp => () => _move(-1),
-      LogicalKeyboardKey.pageDown => () => _move(15),
-      LogicalKeyboardKey.pageUp => () => _move(-15),
-      LogicalKeyboardKey.home => () => _move(-1 << 30),
-      LogicalKeyboardKey.end => () => _move(1 << 30),
-      LogicalKeyboardKey.enter when what.length == 1 => () => act.open(what.single),
-      LogicalKeyboardKey.backspace => pane.up,
-      LogicalKeyboardKey.escape => pane.query != null || _searching ? _endSearch : pane.clearSelection,
-      LogicalKeyboardKey.keyA when ctrl => pane.selectAll,
-      LogicalKeyboardKey.keyC when ctrl && what.isNotEmpty => () => act.hold(what, move: false),
-      LogicalKeyboardKey.keyX when ctrl && what.isNotEmpty && act.canChange => () => act.hold(what, move: true),
-      LogicalKeyboardKey.keyV when ctrl && act.canChange => act.paste,
-      LogicalKeyboardKey.f2 when what.length == 1 && act.canChange => () => act.rename(what.single),
-      LogicalKeyboardKey.f8 when what.isNotEmpty && widget.other != null => () => act.send(pane.hold(what, move: false), widget.other!.spot),
-      LogicalKeyboardKey.delete when what.isNotEmpty && act.canChange => () => act.delete(what, forever: shift),
-      _ => null,
-    };
+    if (e is KeyUpEvent) return KeyEventResult.ignored;
+    final m = hub.m, what = pane.chosen, change = act.canChange, some = what.isNotEmpty;
+    bool on(int id) => m.keyOf(id).hits(e);
+    VoidCallback? run;
+    if (on(Hotkey.search)) {
+      run = _startSearch;
+    } else if (_searchFocus.hasFocus) {
+      return KeyEventResult.ignored;
+    } else {
+      run = <(int, VoidCallback?)>[
+            (Hotkey.openFile, what.length == 1 ? () => act.open(what.single) : null),
+            (Hotkey.back, pane.back),
+            (Hotkey.forward, pane.forward),
+            (Hotkey.up, pane.up),
+            (Hotkey.refresh, () => unawaited(pane.load())),
+            (Hotkey.newFolder, change ? act.newFolder : null),
+            (Hotkey.selectAll, pane.selectAll),
+            (Hotkey.copy, some ? () => act.hold(what, move: false) : null),
+            (Hotkey.cut, some && change ? () => act.hold(what, move: true) : null),
+            (Hotkey.paste, change ? act.paste : null),
+            (Hotkey.rename, what.length == 1 && change ? () => act.rename(what.single) : null),
+            (Hotkey.delete, some && change ? () => act.delete(what) : null),
+            (Hotkey.deleteForever, some && change ? () => act.delete(what, forever: true) : null),
+            (Hotkey.copyAcross, some && widget.other != null ? () => act.send(pane.hold(what, move: false), widget.other!.spot) : null),
+          ].where((x) => x.$2 != null && on(x.$1)).firstOrNull?.$2 ??
+          (Hotkey.modsNow(HardwareKeyboard.instance) & ~Hotkey.shift != 0
+              ? null
+              : switch (e.logicalKey) {
+                  LogicalKeyboardKey.arrowDown => () => _move(1),
+                  LogicalKeyboardKey.arrowUp => () => _move(-1),
+                  LogicalKeyboardKey.pageDown => () => _move(15),
+                  LogicalKeyboardKey.pageUp => () => _move(-15),
+                  LogicalKeyboardKey.home => () => _move(-1 << 30),
+                  LogicalKeyboardKey.end => () => _move(1 << 30),
+                  LogicalKeyboardKey.escape => pane.query != null || _searching ? _endSearch : pane.clearSelection,
+                  _ => null,
+                });
+    }
     if (run == null) return KeyEventResult.ignored;
     run();
     return KeyEventResult.handled;
   }
-
   // Above the list
 
   Widget _head(BuildContext context, FileActions act) {
@@ -292,22 +297,22 @@ class _BrowserState extends State<Browser> {
       padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          tool('Back (Alt + Left)', Icons.arrow_back, pane.canBack || pane.query != null ? pane.back : null),
-          tool('Forward (Alt + Right)', Icons.arrow_forward, pane.canForward ? pane.forward : null),
-          tool('Up (Backspace)', Icons.arrow_upward, hub.parentOf(s) == null ? null : pane.up),
+          tool(hub.m.withKeys('Back', Hotkey.back), Icons.arrow_back, pane.canBack || pane.query != null ? pane.back : null),
+          tool(hub.m.withKeys('Forward', Hotkey.forward), Icons.arrow_forward, pane.canForward ? pane.forward : null),
+          tool(hub.m.withKeys('Up', Hotkey.up), Icons.arrow_upward, hub.parentOf(s) == null ? null : pane.up),
           way,
-          if (!_searching) tool('Search (Ctrl + F)', Icons.search, inside ? _startSearch : null),
+          if (!_searching) tool(hub.m.withKeys('Search', Hotkey.search), Icons.search, inside ? _startSearch : null),
         ]),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(children: [
-            tool('New folder (Ctrl + Shift + N)', Icons.create_new_folder_outlined, change && pane.query == null ? act.newFolder : null),
-            tool('Copy (Ctrl + C)', Icons.copy, some ? () => act.hold(what, move: false) : null),
-            tool('Cut (Ctrl + X)', Icons.content_cut, some && change ? () => act.hold(what, move: true) : null),
-            tool('Paste (Ctrl + V)', Icons.content_paste, change ? act.paste : null),
-            tool('Rename (F2)', Icons.drive_file_rename_outline, what.length == 1 && change ? () => act.rename(what.single) : null),
-            tool('Delete (Del)', Icons.delete_outline, some && change ? () => act.delete(what) : null),
-            if (other != null) tool('Copy to the other side (F8)', Icons.compare_arrows, some && hub.canChange(other.spot) ? () => act.send(pane.hold(what, move: false), other.spot) : null),
+            tool(hub.m.withKeys('New folder', Hotkey.newFolder), Icons.create_new_folder_outlined, change && pane.query == null ? act.newFolder : null),
+            tool(hub.m.withKeys('Copy', Hotkey.copy), Icons.copy, some ? () => act.hold(what, move: false) : null),
+            tool(hub.m.withKeys('Cut', Hotkey.cut), Icons.content_cut, some && change ? () => act.hold(what, move: true) : null),
+            tool(hub.m.withKeys('Paste', Hotkey.paste), Icons.content_paste, change ? act.paste : null),
+            tool(hub.m.withKeys('Rename', Hotkey.rename), Icons.drive_file_rename_outline, what.length == 1 && change ? () => act.rename(what.single) : null),
+            tool(hub.m.withKeys('Delete', Hotkey.delete), Icons.delete_outline, some && change ? () => act.delete(what) : null),
+            if (other != null) tool(hub.m.withKeys('Copy to the other side', Hotkey.copyAcross), Icons.compare_arrows, some && hub.canChange(other.spot) ? () => act.send(pane.hold(what, move: false), other.spot) : null),
             if (widget.onSplit != null) tool(widget.split ? 'One list' : 'Two lists side by side', widget.split ? Icons.crop_square : Icons.vertical_split_outlined, widget.onSplit),
             view,
           ]),
@@ -560,8 +565,8 @@ class _BrowserState extends State<Browser> {
         ? act.menu(what)
         : <({String name, IconData icon, String keys, VoidCallback run})?>[
             if (act.canChange) ...[
-              (name: 'Paste', icon: Icons.content_paste, keys: 'Ctrl + V', run: act.paste),
-              (name: 'New folder', icon: Icons.create_new_folder_outlined, keys: 'Ctrl + Shift + N', run: act.newFolder),
+              (name: 'Paste', icon: Icons.content_paste, keys: hub.m.keyLabel(Hotkey.paste), run: act.paste),
+              (name: 'New folder', icon: Icons.create_new_folder_outlined, keys: hub.m.keyLabel(Hotkey.newFolder), run: act.newFolder),
             ],
             (name: 'Refresh', icon: Icons.refresh, keys: 'F5', run: () => unawaited(pane.load())),
           ];

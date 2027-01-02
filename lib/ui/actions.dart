@@ -415,7 +415,7 @@ class _ClipDetailState extends State<ClipDetail> {
                 style: looksLikeCode(text) ? mono : TextStyle(fontSize: long ? 15 : 18, height: 1.45, fontWeight: long ? null : FontWeight.w500)),
           ),
         ),
-      Text('${kindName(clip.kind)}, ${bytes(clip.size)}, from ${clip.device} ${ago(clip.created)}',
+      Text('${kindName(clip.kind)}, ${bytes(clip.size)}, from ${clip.from} ${ago(clip.created)}',
           style: TextStyle(fontSize: 12, color: c.muted)),
       buttons,
       Wrap(spacing: 8, runSpacing: 8, children: [

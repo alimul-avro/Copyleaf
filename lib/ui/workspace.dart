@@ -1,9 +1,10 @@
 import 'package:flutter/gestures.dart' show kMiddleMouseButton;
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_model.dart';
 import 'theme.dart';
+import '../platform/native.dart';
+import 'common.dart';
 
 /// Something that is open beside the main page: a folder, a picture in the editor, a tool.
 class WorkTab {
@@ -91,9 +92,9 @@ class WorkspaceView extends StatelessWidget {
           },
           child: CallbackShortcuts(
             bindings: {
-              const SingleActivator(LogicalKeyboardKey.keyW, control: true): () => work.current == null ? null : work.close(work.current!),
-              const SingleActivator(LogicalKeyboardKey.tab, control: true): () => work.step(1),
-              const SingleActivator(LogicalKeyboardKey.tab, control: true, shift: true): () => work.step(-1),
+              Press(AppScope.read(context), Hotkey.closeTab): () => work.current == null ? null : work.close(work.current!),
+              Press(AppScope.read(context), Hotkey.nextTab): () => work.step(1),
+              Press(AppScope.read(context), Hotkey.previousTab): () => work.step(-1),
             },
             child: Column(children: [
               if (work.tabs.isNotEmpty) SafeArea(bottom: false, child: _Strip(work)),

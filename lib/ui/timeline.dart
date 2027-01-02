@@ -143,7 +143,7 @@ class TimelineRow extends StatelessWidget {
                       Row(spacing: 6, children: [
                         if (clip.pinned) Icon(Icons.push_pin, size: 12, color: c.accent),
                         Expanded(
-                          child: Text('${kindName(clip.kind)} from ${clip.device}, ${ago(clip.created)}',
+                          child: Text('${kindName(clip.kind)} from ${clip.from}, ${ago(clip.created)}',
                               maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: c.muted)),
                         ),
                       ]),
@@ -180,6 +180,28 @@ class _ClipPaneState extends State<ClipPane> {
   final _query = TextEditingController();
   bool? _onPhone;
 
+  /// The devices whose group is closed, or open to the end.
+  final _closed = <String>{}, _whole = <String>{};
+  static const _few = 5;
+
+  /// Clips below the name of their device. The device with the newest clip comes first.
+  List<Object> _byDevice(List<Clip> clips) {
+    final groups = <String, List<Clip>>{};
+    for (final x in clips) {
+      (groups[x.from] ??= []).add(x);
+    }
+    final all = _query.text.isNotEmpty;
+    return [
+      for (final MapEntry(key: name, value: own) in groups.entries) ...[
+        (name, own.length, own.first.onPhone),
+        if (!_closed.contains(name)) ...[
+          ...all || _whole.contains(name) ? own : own.take(_few),
+          if (!all && own.length > _few) name,
+        ],
+      ],
+    ];
+  }
+
   @override
   void dispose() {
     _query.dispose();
@@ -197,9 +219,12 @@ class _ClipPaneState extends State<ClipPane> {
   @override
   Widget build(BuildContext context) {
     final model = AppScope.of(context), c = Leaf.of(context);
-    final clips = model.store.list(widget.view, query: _query.text, onPhone: _onPhone);
+    final found = model.store.list(widget.view, query: _query.text, onPhone: _onPhone);
     final isList = switch (widget.view) { FolderView(:final id) => model.store.folder(id)?.isList ?? false, _ => false };
     final dated = widget.view is! PinnedView && !isList;
+    final grouped = model.groupDevices && !isList && found.map((x) => x.from).toSet().length > 1;
+    final rows = grouped ? _byDevice(found) : found;
+    final clips = grouped ? rows.whereType<Clip>().toList() : found;
     final search = CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.arrowDown): () => _step(clips, 1),
@@ -243,10 +268,51 @@ class _ClipPaneState extends State<ClipPane> {
       onSelectionChanged: (s) => setState(() => _onPhone = s.first),
     );
     final Widget body;
-    if (clips.isEmpty) {
+    if (found.isEmpty) {
       body = _query.text.isNotEmpty || _onPhone != null
           ? const Empty('No matching clips', 'Try fewer words or choose all devices.')
           : widget.empty;
+    } else if (grouped) {
+      body = ListView.builder(
+        padding: const EdgeInsets.only(bottom: 16),
+        itemCount: rows.length,
+        itemBuilder: (context, i) => switch (rows[i]) {
+          final Clip clip => TimelineRow(clip,
+              key: ValueKey(clip.id),
+              selected: clip.id == widget.selected,
+              first: i == 0 || rows[i - 1] is! Clip,
+              last: i == rows.length - 1 || rows[i + 1] is! Clip,
+              onTap: () => widget.onSelect(clip),
+              onOpen: widget.searchBelow ? null : () => widget.onOpen(clip),
+              onMenu: () => widget.onMenu(clip)),
+          (final String name, final int n, final bool phone) => InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => setState(() => _closed.remove(name) ? null : _closed.add(name)),
+              child: Padding(
+                padding: EdgeInsets.only(top: i == 0 ? 2 : 10, bottom: 4),
+                child: Row(spacing: 8, children: [
+                  Icon(phone ? Icons.smartphone : Icons.desktop_windows_outlined, size: 18, color: c.accent),
+                  Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
+                  Text('$n', style: TextStyle(fontSize: 13, color: c.muted)),
+                  IconButton(
+                      tooltip: 'Rename this device',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => askDeviceName(context, name),
+                      icon: Icon(Icons.edit_outlined, size: 16, color: c.muted)),
+                  const Spacer(),
+                  Icon(_closed.contains(name) ? Icons.expand_more : Icons.expand_less, size: 20, color: c.muted),
+                ]),
+              )),
+          final Object name => Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 42),
+                child: TextButton(
+                    onPressed: () => setState(() => _whole.remove(name) ? null : _whole.add('$name')),
+                    child: Text(_whole.contains(name) ? 'Show fewer' : 'Show all from $name')),
+              )),
+        },
+      );
     } else {
       body = ListView.builder(
         padding: const EdgeInsets.only(bottom: 16),

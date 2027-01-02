@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart' hide Clip, View;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'core/device_names.dart';
 import 'core/features.dart';
 import 'core/html_tools.dart';
 import 'core/save_files.dart';
@@ -76,6 +77,7 @@ enum Surface { main, pasteMenu, actions, capture, translate }
 class AppModel extends ChangeNotifier {
   AppModel(this.store, this._dir, this._settings, {this.testNetwork = false})
       : lan = LanSync(store, (s) => store.setSecret('lan', s), localOnly: testNetwork, port: testNetwork ? 0 : LanSync.defaultPort) {
+    DeviceNames.chosen = {...?(_settings['deviceNames'] as Map?)?.cast<String, String>()};
     lan
       ..onChange = _lanChanged
       ..onAsk = _asked
@@ -116,13 +118,44 @@ class AppModel extends ChangeNotifier {
     } on Exception {
       // First start, or a damaged file: use the defaults.
     }
-    final store = await Store.open(db, key, deviceName: await Native.deviceName(), isPhone: Native.isPhone);
+    final store = await Store.open(db, key, deviceName: settings['deviceName'] as String? ?? await Native.deviceName(), isPhone: Native.isPhone);
     final m = AppModel(store, dir, settings);
     await m._start();
     return m;
   }
 
+  /// Gives a device another name here. This device also tells it to the others.
+  Future<void> renameDevice(String shown, String name) async {
+    final to = name.trim();
+    if (to.isEmpty || to == shown) return;
+    final own = store.deviceName == shown || DeviceNames.of(store.deviceName) == shown;
+    // Two phones of one model start with the same name. Then old clips can't be told apart.
+    if (!own || !lan.devices.any((d) => d.name == store.deviceName)) DeviceNames.rename(shown, to);
+    _settings['deviceNames'] = DeviceNames.chosen;
+    if (own) {
+      _settings['deviceName'] = store.deviceName = to;
+      if (on(Feature.connect)) {
+        await lan.setOn(false);
+        await lan.setOn(true);
+      }
+    }
+    files.changed();
+    _save();
+  }
+
+  bool get groupDevices => _settings['groupDevices'] != false;
+  set groupDevices(bool v) {
+    _settings['groupDevices'] = v;
+    _save();
+  }
+
   Future<void> _start() async {
+    lan.onNamed = (old, now) {
+      if (old == store.deviceName || lan.devices.where((d) => d.name == old).length > 1) return;
+      DeviceNames.arrived(old, now);
+      _settings['deviceNames'] = DeviceNames.chosen;
+      _save();
+    };
     Native.listen();
     Native.onClipboardChanged = _captureClipboard;
     Native.onPaused = (v) {
@@ -396,20 +429,34 @@ class AppModel extends ChangeNotifier {
   }
 
   List<int> busyHotkeys = [];
-  List<Hotkey> get hotkeys {
-    final saved = _settings['hotkeys'] as Map<String, dynamic>? ?? {};
-    return [
-      for (final d in Hotkey.defaults)
-        switch (saved['${d.id}']) {
-          [final int mods, final int key, final bool on] => d.change(mods: mods, key: key, enabled: on),
-          _ => d,
-        }
-    ];
+  List<Hotkey> get hotkeys => [for (final d in Hotkey.defaults) chosenKeys(d)];
+
+  /// What the person chose in place of a default.
+  Hotkey chosenKeys(Hotkey d) => switch ((_settings['hotkeys'] as Map<String, dynamic>?)?['${d.id}']) {
+        [final int mods, final int key, final bool on] => d.change(mods: mods, key: key, enabled: on),
+        _ => d,
+      };
+
+  static final _inside = {for (final g in Hotkey.inside.values) for (final k in g) k.id: k};
+
+  /// A shortcut inside Copyleaf.
+  Hotkey keyOf(int id) => chosenKeys(_inside[id]!);
+
+  /// The name of a button, with its shortcut.
+  String withKeys(String name, int id) => keyOf(id).enabled ? '$name (${keyOf(id).label})' : name;
+  String keyLabel(int id) => keyOf(id).enabled ? keyOf(id).label : '';
+
+  /// The shortcut that already uses the keys of [k].
+  Hotkey? usedBy(Hotkey k) => [...activeHotkeys, for (final d in _inside.values) chosenKeys(d)].where(k.clashes).firstOrNull;
+
+  Future<void> resetInsideKeys() async {
+    (_settings['hotkeys'] as Map?)?.removeWhere((id, _) => int.parse(id as String) > 100);
+    _save();
   }
 
   Future<void> setHotkey(Hotkey k) async {
     (_settings['hotkeys'] ??= <String, dynamic>{})['${k.id}'] = [k.mods, k.key, k.enabled];
-    await _applyHotkeys();
+    if (!k.isInside) await _applyHotkeys();
     _save();
   }
 
@@ -613,7 +660,7 @@ class AppModel extends ChangeNotifier {
     final f = await store.formats(c.id);
     final types = saveTypes(f);
     if (Native.isPhone) {
-      if (types.isEmpty) return say('These files are on ${c.device}');
+      if (types.isEmpty) return say('These files are on ${c.from}');
       final t = types.first;
       final data = Uint8List.fromList(await contentsAs(f, t.ending));
       if (await Native.saveDocument('${_nameOf(c)}.${t.ending}', t.mime, data)) say('Saved');
@@ -1039,11 +1086,11 @@ class AppModel extends ChangeNotifier {
     notifyListeners();
     files.changed();
     if (!Native.isPhone) return;
-    final on = _hubs.where((d) => d.connected).map((d) => d.name).join(', ');
+    final on = _hubs.where((d) => d.connected).map((d) => d.label).join(', ');
     final text = _hubs.isEmpty
         ? null
         : on.isEmpty
-            ? 'Looking for ${_hubs.map((d) => d.name).join(', ')}'
+            ? 'Looking for ${_hubs.map((d) => d.label).join(', ')}'
             : 'Connected to $on';
     if (text == _runningFor) return;
     _runningFor = text;
@@ -1064,8 +1111,8 @@ class AppModel extends ChangeNotifier {
     if ((DateTime.now().millisecondsSinceEpoch - c.created).abs() > 60000) return;
     try {
       if (await Native.writeClipboard(await _prepared(c, PasteAs.normal))) {
-        say('Copied from ${c.device}');
-        _bubbleFor(c, 'Copied from ${c.device}');
+        say('Copied from ${c.from}');
+        _bubbleFor(c, 'Copied from ${c.from}');
       }
     } on Exception catch (e) {
       debugPrint('arrival: $e');

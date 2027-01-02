@@ -305,11 +305,11 @@ class StorageViewState extends State<StorageView> {
             itemBuilder: (context, i) => _row(context, act, rows[i].$1, rows[i].$2));
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.delete): () => act.canChange ? act.delete(pane.chosen) : null,
-        const SingleActivator(LogicalKeyboardKey.delete, shift: true): () => act.canChange ? act.delete(pane.chosen, forever: true) : null,
-        const SingleActivator(LogicalKeyboardKey.f2): () => act.canChange && pane.chosen.length == 1 ? act.rename(pane.chosen.single) : null,
-        const SingleActivator(LogicalKeyboardKey.keyC, control: true): () => act.hold(pane.chosen, move: false),
-        const SingleActivator(LogicalKeyboardKey.keyX, control: true): () => act.canChange ? act.hold(pane.chosen, move: true) : null,
+        Press(hub.m, Hotkey.delete): () => act.canChange ? act.delete(pane.chosen) : null,
+        Press(hub.m, Hotkey.deleteForever): () => act.canChange ? act.delete(pane.chosen, forever: true) : null,
+        Press(hub.m, Hotkey.rename): () => act.canChange && pane.chosen.length == 1 ? act.rename(pane.chosen.single) : null,
+        Press(hub.m, Hotkey.copy): () => act.hold(pane.chosen, move: false),
+        Press(hub.m, Hotkey.cut): () => act.canChange ? act.hold(pane.chosen, move: true) : null,
         const SingleActivator(LogicalKeyboardKey.escape): pane.clearSelection,
       },
       child: Focus(

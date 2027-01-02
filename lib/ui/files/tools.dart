@@ -212,7 +212,7 @@ class _SharingState extends State<_Sharing> {
               _Card(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(hub.openDrives.isEmpty ? 'No storage can be opened now.' : hub.openDrives.map((d) => d.name).join(', '), style: const TextStyle(fontWeight: FontWeight.w600)),
-                  Text('New drives are added by themselves. The files of Windows or Android, and the clips and keys of Copyleaf, stay protected.', style: TextStyle(fontSize: 12, color: c.muted)),
+                  Text('New drives are added by themselves. The clips and keys that Copyleaf keeps stay closed.', style: TextStyle(fontSize: 12, color: c.muted)),
                   _who(c, hub.access, hub.setAccess),
                 ]),
               )
@@ -256,7 +256,7 @@ class _SharingState extends State<_Sharing> {
           Row(children: [
             Icon(d.isPhone ? Icons.smartphone : Icons.desktop_windows_outlined, size: 18, color: c.muted),
             const SizedBox(width: 10),
-            Expanded(child: Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
+            Expanded(child: Text(d.label, maxLines: 1, overflow: TextOverflow.ellipsis)),
             DropdownButton<int>(
               value: switch (now(d.peerId ?? d.id)) { null => 0, false => 1, true => 2 },
               underline: const SizedBox(),
@@ -355,8 +355,8 @@ class _NewSyncState extends State<_NewSync> {
           if (open.isEmpty) Text('No connected device shares a folder now.', style: TextStyle(color: c.muted)),
           for (final d in open)
             if (_there == null || _there!.device == (d.peerId ?? d.id))
-              pick('Choose a folder on ${d.name}', _there, () async {
-                final s = await pickFolder(context, hub, title: 'The folder on ${d.name}', device: d.peerId ?? d.id, anyDevice: false, change: false);
+              pick('Choose a folder on ${d.label}', _there, () async {
+                final s = await pickFolder(context, hub, title: 'The folder on ${d.label}', device: d.peerId ?? d.id, anyDevice: false, change: false);
                 if (s != null && mounted) setState(() => _there = s);
               }),
           DropdownButton<SyncWay>(
@@ -621,7 +621,7 @@ class _BinState extends State<_Bin> {
               underline: const SizedBox(),
               borderRadius: BorderRadius.circular(10),
               style: DefaultTextStyle.of(context).style,
-              items: [DropdownMenuItem(value: null, child: Text(hub.deviceName(null))), for (final d in open) DropdownMenuItem(value: d.peerId ?? d.id, child: Text(d.name))],
+              items: [DropdownMenuItem(value: null, child: Text(hub.deviceName(null))), for (final d in open) DropdownMenuItem(value: d.peerId ?? d.id, child: Text(d.label))],
               onChanged: (v) {
                 setState(() {
                   _device = v;

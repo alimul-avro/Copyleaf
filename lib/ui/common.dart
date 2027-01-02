@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart' hide Clip;
 import '../app_model.dart';
 import '../core/store.dart';
 import 'theme.dart';
+import '../core/device_names.dart';
 
 IconData kindIcon(Clip c) => switch (c.kind) {
       ClipKind.image => Icons.image_outlined,
@@ -103,6 +104,25 @@ class _AskTextState extends State<_AskText> {
           FilledButton(onPressed: () => Navigator.pop(context, _text.text), child: Text(widget.ok)),
         ],
       );
+}
+
+/// Asks for a new name of a device.
+Future<void> askDeviceName(BuildContext context, String shown) async {
+  final m = AppScope.read(context);
+  final own = shown == DeviceNames.of(m.store.deviceName);
+  final s = await askText(context, 'Rename this device', value: shown, note: own ? 'Your connected devices see the new name too.' : 'This changes the name here. To change it everywhere, rename the device on the device itself.');
+  if (s != null) await m.renameDevice(shown, s);
+}
+
+/// The keys that the person chose for something, at the moment of the press.
+class Press extends ShortcutActivator {
+  const Press(this.m, this.id);
+  final AppModel m;
+  final int id;
+  @override
+  bool accepts(KeyEvent event, HardwareKeyboard state) => m.keyOf(id).hits(event);
+  @override
+  String debugDescribeKeys() => m.keyOf(id).label;
 }
 
 Future<bool> confirm(BuildContext context, String title, String text, String ok) async =>

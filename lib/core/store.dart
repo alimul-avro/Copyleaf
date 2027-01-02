@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart' as hashes;
 import 'package:sqlite3/sqlite3.dart';
 
 import 'html_tools.dart';
+import 'device_names.dart';
 import 'vault_crypto.dart';
 
 enum ClipKind { text, rtf, html, image, files }
@@ -34,6 +35,9 @@ class StoreError implements Exception {
 }
 
 class Clip {
+  /// The device that it came from, as the person calls it.
+  String get from => DeviceNames.of(device);
+
   Clip({
     required this.id,
     required this.kind,
@@ -122,7 +126,7 @@ class Store {
 
   final Database _db;
   final Uint8List _key;
-  final String deviceName;
+  String deviceName;
   final bool isPhone;
   int historyLimit = 1000;
 

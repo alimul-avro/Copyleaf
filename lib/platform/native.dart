@@ -268,7 +268,7 @@ class Native {
   }
 }
 
-/// A system-wide shortcut. [mods] and [key] are Windows codes.
+/// A shortcut, for the whole system or inside Copyleaf. [mods] and [key] are Windows codes.
 class Hotkey {
   const Hotkey(this.id, this.name, this.mods, this.key, {this.enabled = true});
   final int id;
@@ -296,6 +296,78 @@ class Hotkey {
     Hotkey(edit, 'Edit the latest clip', ctrl | shift, 0x45),
   ];
 
+  // Inside Copyleaf.
+  static const search = 101, newClip = 102, save = 103, closeTab = 104, nextTab = 105, previousTab = 106;
+  static const openFile = 121, back = 122, forward = 123, up = 124, refresh = 125, newFolder = 126, selectAll = 127, copy = 128, cut = 129, paste = 130;
+  static const rename = 131, delete = 132, deleteForever = 133, copyAcross = 134;
+  static const shotDone = 141, shotFile = 142, shotEdit = 143, shotText = 144, shotTranslate = 145, shotRecord = 146;
+
+  static const inside = {
+    'Everywhere in Copyleaf': [
+      Hotkey(search, 'Search', ctrl, 0x46),
+      Hotkey(newClip, 'New clip', ctrl, 0x4e),
+      Hotkey(save, 'Save the clip that you edit', ctrl, 0x53),
+      Hotkey(closeTab, 'Close the tab', ctrl, 0x57),
+      Hotkey(nextTab, 'Next tab', ctrl, 0x09),
+      Hotkey(previousTab, 'Previous tab', ctrl | shift, 0x09),
+    ],
+    'Files': [
+      Hotkey(openFile, 'Open', 0, 0x0d),
+      Hotkey(back, 'Back', alt, 0x25),
+      Hotkey(forward, 'Forward', alt, 0x27),
+      Hotkey(up, 'Up to the folder above', 0, 0x08),
+      Hotkey(refresh, 'Refresh', 0, 0x74),
+      Hotkey(newFolder, 'New folder', ctrl | shift, 0x4e),
+      Hotkey(selectAll, 'Select all', ctrl, 0x41),
+      Hotkey(copy, 'Copy', ctrl, 0x43),
+      Hotkey(cut, 'Cut', ctrl, 0x58),
+      Hotkey(paste, 'Paste', ctrl, 0x56),
+      Hotkey(rename, 'Rename', 0, 0x71),
+      Hotkey(delete, 'Delete to the bin', 0, 0x2e),
+      Hotkey(deleteForever, 'Delete for good', shift, 0x2e),
+      Hotkey(copyAcross, 'Copy to the other list', 0, 0x77),
+    ],
+    'While you mark a part of the screen': [
+      Hotkey(shotDone, 'Finish', 0, 0x0d),
+      Hotkey(shotFile, 'Save as a file', 0, 0x53),
+      Hotkey(shotEdit, 'Edit the picture', 0, 0x45),
+      Hotkey(shotText, 'Copy the text', 0, 0x54),
+      Hotkey(shotTranslate, 'Translate', 0, 0x4c),
+      Hotkey(shotRecord, 'Record a video', 0, 0x52),
+    ],
+  };
+
+  bool get isInside => id > 100;
+
+  /// 1 everywhere, 2 in the files, 3 while an area is marked. 0 is the whole system.
+  int get _part => id < 100 ? 0 : id < 121 ? 1 : id < 141 ? 2 : 3;
+
+  /// Whether both could answer the same press.
+  bool clashes(Hotkey o) =>
+      id != o.id && enabled && o.enabled && mods == o.mods && key == o.key && (_part == o._part || _part == 0 || o._part == 0 || _part + o._part == 3);
+
+  /// Whether these keys still let the person type.
+  bool get usable => mods & ~shift != 0 || key == 0x2c || key >= 0x70 && key <= 0x87 || _part >= 2;
+
+  static int modsNow(HardwareKeyboard k) =>
+      (k.isControlPressed ? ctrl : 0) | (k.isAltPressed ? alt : 0) | (k.isShiftPressed ? shift : 0) | (k.isMetaPressed ? win : 0);
+  bool hits(KeyEvent e) => enabled && e is! KeyUpEvent && codeFor(e.logicalKey) == key && modsNow(HardwareKeyboard.instance) == mods;
+
+  static final _special = <LogicalKeyboardKey, (int, String)>{
+    LogicalKeyboardKey.tab: (0x09, 'Tab'),
+    LogicalKeyboardKey.enter: (0x0d, 'Enter'),
+    LogicalKeyboardKey.backspace: (0x08, 'Backspace'),
+    LogicalKeyboardKey.delete: (0x2e, 'Del'),
+    LogicalKeyboardKey.home: (0x24, 'Home'),
+    LogicalKeyboardKey.end: (0x23, 'End'),
+    LogicalKeyboardKey.pageUp: (0x21, 'Page Up'),
+    LogicalKeyboardKey.pageDown: (0x22, 'Page Down'),
+    LogicalKeyboardKey.arrowLeft: (0x25, 'Left'),
+    LogicalKeyboardKey.arrowUp: (0x26, 'Up'),
+    LogicalKeyboardKey.arrowRight: (0x27, 'Right'),
+    LogicalKeyboardKey.arrowDown: (0x28, 'Down'),
+  };
+
   String get label {
     if (!enabled) return 'Off';
     final k = switch (key) {
@@ -303,7 +375,7 @@ class Hotkey {
       0x20 => 'Space',
       0x2d => 'Insert',
       >= 0x70 && <= 0x87 => 'F${key - 0x6f}',
-      _ => String.fromCharCode(key),
+      _ => _special.values.where((v) => v.$1 == key).firstOrNull?.$2 ?? String.fromCharCode(key),
     };
     return [
       if (mods & ctrl != 0) 'Ctrl',
@@ -326,6 +398,6 @@ class Hotkey {
     if (k == LogicalKeyboardKey.printScreen) return 0x2c;
     if (k == LogicalKeyboardKey.space) return 0x20;
     if (k == LogicalKeyboardKey.insert) return 0x2d;
-    return null;
+    return _special[k]?.$1;
   }
 }

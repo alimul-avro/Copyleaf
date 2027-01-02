@@ -21,6 +21,8 @@ import 'files/tools.dart' show askToShare;
 import 'pairing.dart';
 import 'theme.dart';
 import 'translate.dart';
+import 'workspace.dart';
+import '../core/device_names.dart';
 
 /// A title and a panel of rows.
 class _Section extends StatelessWidget {
@@ -119,6 +121,8 @@ const settingTips = {
   'Open things in': 'Tabs keep several folders, pictures and tools open side by side, as in a browser. One page shows one thing at a time, and Back returns.',
   'Check every copy': 'Reads each copied file again and compares it with the original, so that nothing is damaged on the way. Off is a little faster.',
   'Keep deleted files': 'Files that you delete in Copyleaf wait in a bin for this long, in case you want them back. Then they are deleted for good.',
+  'Shortcuts inside Copyleaf': 'The keys that work while you use Copyleaf, such as the ones to copy files, change tabs and finish a screenshot. Change or turn off each of them.',
+  'Group clips by device': 'Shows the newest clips of each device under its name. Choose a name to open or close its group. Off: all clips are in one list, newest first.',
   'Clean up': 'Shows what takes space: cache, screenshots, recordings and the bin. Delete all of it or only what you choose.',
   'Saved screenshots and recordings': 'All your screenshots and screen recordings in one place. Look, edit, cut, or delete some or all of them.',
   'Connect my devices': 'Lets Copyleaf find and talk to your phone and PCs on your own network. Off: it uses no network at all, except for updates and free storage that you set up.',
@@ -274,6 +278,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       (v) => m.themeMode = v)),
             ]),
             _Section('Clips', [
+              _Row('Group clips by device', 'When your clips come from more than one device.', Switch(value: m.groupDevices, onChanged: (v) => m.groupDevices = v)),
               if (Native.isWindows)
                 _Row('Save what I copy', 'Turn this off to copy something without keeping it.',
                     Switch(value: !m.paused, onChanged: (v) => m.paused = !v)),
@@ -335,6 +340,8 @@ class _SettingsPageState extends State<SettingsPage> {
             if (!Native.isPhone && (m.on(Feature.translation) || m.on(Feature.extract))) const _LanguageSection(),
             if (!Native.isPhone)
               _Section('Shortcuts', [
+                _Row('Shortcuts inside Copyleaf', 'For tabs, files and while you mark a part of the screen.',
+                    OutlinedButton(onPressed: () => openPage(context, id: 'keys', title: 'Shortcuts', icon: Icons.keyboard_outlined, page: (_) => const KeysPage()), child: const Text('Change'))),
                 for (final k in m.activeHotkeys)
                   _Row(
                       k.name,
@@ -343,12 +350,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           : k.key == 0x2c && k.mods == 0
                               ? 'Windows opens its Snipping Tool with this key. Choose a different one, or turn that off in the Windows keyboard settings and restart Copyleaf.'
                               : 'Another program uses this shortcut. Choose a different one.',
-                      OutlinedButton(
-                          onPressed: () async {
-                            final n = await showDialog<Hotkey>(context: context, builder: (_) => _HotkeyDialog(k));
-                            if (n != null) await m.setHotkey(n);
-                          },
-                          child: Text(k.label)),
+                      _keyButton(context, m, k),
                       noteColor: Theme.of(context).colorScheme.error),
               ]),
             if (Native.isWindows)
@@ -506,6 +508,49 @@ class _UpdateSection extends StatelessWidget {
   }
 }
 
+Widget _keyButton(BuildContext context, AppModel m, Hotkey k) => OutlinedButton(
+    onPressed: () async {
+      final n = await showDialog<Hotkey>(context: context, builder: (_) => _HotkeyDialog(k));
+      if (n != null) await m.setHotkey(n);
+    },
+    child: Text(k.label));
+
+/// The shortcuts that work only inside Copyleaf.
+class KeysPage extends StatelessWidget {
+  const KeysPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppScope.of(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Shortcuts inside Copyleaf', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 20)), actions: [
+        TextButton(
+            onPressed: () async {
+              if (await confirm(context, 'Reset these shortcuts?', 'All shortcuts on this page go back to how they were.', 'Reset')) await m.resetInsideKeys();
+            },
+            child: const Text('Reset all')),
+        const SizedBox(width: 8),
+      ]),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: [
+            for (final MapEntry(key: part, value: keys) in Hotkey.inside.entries)
+              if (part != 'Files' || m.on(Feature.files))
+                _Section(part, [
+                  for (final k in keys)
+                    _Row(k.name, null, _keyButton(context, m, m.chosenKeys(k)), tip: 'Works only while you use Copyleaf. Choose the keys on the right, then press new ones. You can also turn it off.'),
+                ]),
+            const Padding(
+                padding: EdgeInsets.only(top: 14),
+                child: Text('The arrow keys move, and Esc closes or cancels. These two stay the same everywhere.')),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
 class _HotkeyDialog extends StatefulWidget {
   const _HotkeyDialog(this.start);
   final Hotkey start;
@@ -520,7 +565,7 @@ class _HotkeyDialogState extends State<_HotkeyDialog> {
   Widget build(BuildContext context) {
     final c = Leaf.of(context);
     // A plain letter as a system-wide shortcut would make it impossible to type that letter.
-    final ok = _key.mods & ~Hotkey.shift != 0 || _key.key == 0x2c || _key.key >= 0x70 && _key.key <= 0x87;
+    final usable = _key.usable, other = AppScope.read(context).usedBy(_key), ok = usable && other == null;
     return AlertDialog(
       title: Text(widget.start.name),
       content: Focus(
@@ -529,13 +574,9 @@ class _HotkeyDialogState extends State<_HotkeyDialog> {
           // Windows reports Print Screen only when the key goes up.
           final code = Hotkey.codeFor(e.logicalKey);
           if (code == null || (e is! KeyDownEvent && code != 0x2c)) return KeyEventResult.ignored;
-          final k = HardwareKeyboard.instance;
           setState(() => _key = _key.change(
               key: code,
-              mods: (k.isControlPressed ? Hotkey.ctrl : 0) |
-                  (k.isAltPressed ? Hotkey.alt : 0) |
-                  (k.isShiftPressed ? Hotkey.shift : 0) |
-                  (k.isMetaPressed ? Hotkey.win : 0)));
+              mods: Hotkey.modsNow(HardwareKeyboard.instance)));
           return KeyEventResult.handled;
         },
         child: SizedBox(
@@ -546,14 +587,14 @@ class _HotkeyDialogState extends State<_HotkeyDialog> {
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
                 decoration: BoxDecoration(border: Border.all(color: c.accent, width: 2), borderRadius: BorderRadius.circular(10)),
                 child: Text(_key.label, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600))),
-            if (!ok) const Text('Add Ctrl, Alt or the Windows key.'),
+            if (!usable) const Text('Add Ctrl, Alt or the Windows key.') else if (other != null) Text('"${other.name}" uses these keys. Choose different ones, or change that one first.', textAlign: TextAlign.center),
           ]),
         ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, widget.start.change(enabled: false)), child: const Text('Turn off')),
         TextButton(
-            onPressed: () => Navigator.pop(context, Hotkey.defaults.firstWhere((d) => d.id == widget.start.id)), child: const Text('Reset')),
+            onPressed: () => Navigator.pop(context, [...Hotkey.defaults, ...Hotkey.inside.values.expand((g) => g)].firstWhere((d) => d.id == widget.start.id)), child: const Text('Reset')),
         FilledButton(onPressed: ok ? () => Navigator.pop(context, _key) : null, child: const Text('Save')),
       ],
     );
@@ -576,7 +617,7 @@ String lanStatus(LanDevice d) => d.connected
     : d.off
         ? 'Disconnected'
     : d.offThere
-        ? 'Disconnected on ${d.name}'
+        ? 'Disconnected on ${d.label}'
     : d.rejected
         ? 'Removed on the PC. Connect it again.'
         : d.lastSeen == null
@@ -585,7 +626,7 @@ String lanStatus(LanDevice d) => d.connected
 
 String syncStatus(AppModel m) {
   if (!m.syncOn && m.lan.devices.isNotEmpty) {
-    final on = m.lan.devices.where((d) => d.connected).map((d) => d.name).join(', ');
+    final on = m.lan.devices.where((d) => d.connected).map((d) => d.label).join(', ');
     return on.isEmpty ? 'Waiting for your other devices on this network' : 'Connected to $on';
   }
   if (m.syncError case final e?) return e;
@@ -638,10 +679,11 @@ class SyncPage extends StatelessWidget {
     final m = AppScope.of(context), c = Leaf.of(context);
     final devices = <String, (bool, int)>{};
     for (final x in m.store.list(const EverythingView())) {
-      final old = devices[x.device];
-      if (old == null || x.created > old.$2) devices[x.device] = (x.onPhone, x.created);
+      final old = devices[x.from];
+      if (old == null || x.created > old.$2) devices[x.from] = (x.onPhone, x.created);
     }
-    devices.putIfAbsent(m.store.deviceName, () => (m.store.isPhone, 0));
+    final own = DeviceNames.of(m.store.deviceName);
+    devices.putIfAbsent(own, () => (m.store.isPhone, 0));
     final bad = m.syncError != null;
     return Scaffold(
       appBar: AppBar(title: const Text('Sync', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 20))),
@@ -681,15 +723,16 @@ class SyncPage extends StatelessWidget {
               else _Section('Real time, on the same network', [
                 for (final d in m.lan.devices)
                   _Row(
-                      d.name,
+                      d.label,
                       lanStatus(d),
                       Row(mainAxisSize: MainAxisSize.min, children: [
                         if (!d.rejected)
                           TextButton(onPressed: () => m.lan.setOff(d, !d.off), child: Text(d.off ? 'Connect' : 'Disconnect')),
+                        IconButton(tooltip: 'Rename', onPressed: () => askDeviceName(context, d.label), icon: const Icon(Icons.edit_outlined, size: 20)),
                         IconButton(
-                            tooltip: 'Remove ${d.name}',
+                            tooltip: 'Remove ${d.label}',
                             onPressed: () async {
-                              if (await confirm(context, 'Remove ${d.name}?',
+                              if (await confirm(context, 'Remove ${d.label}?',
                                   'Both devices keep the clips they have. To connect again, you allow it on both.', 'Remove')) {
                                 await m.lan.remove(d);
                               }
@@ -740,10 +783,11 @@ class SyncPage extends StatelessWidget {
                 _place(context, m, SyncPlace.webDav, 'Other WebDAV', 'Nextcloud, ownCloud and others'),
                 if (!Native.isPhone) _place(context, m, SyncPlace.folder, 'Folder', 'A folder that another program syncs'),
               ]),
-              if (m.syncOn)
-                _Section('Devices with saved clips', [
+              _Section('Device names', [
                   for (final MapEntry(key: name, value: (phone, last)) in devices.entries)
-                    _Row(name == m.store.deviceName ? '$name (this one)' : name, last == 0 ? 'No clips yet' : 'Last clip ${ago(last)}', const SizedBox(),
+                    _Row(name == own ? '$name (this one)' : name, last == 0 ? 'No clips yet' : 'Last clip ${ago(last)}',
+                        OutlinedButton(onPressed: () => askDeviceName(context, name), child: const Text('Rename')),
+                        tip: 'The name that you see beside its clips and files. Rename it here, such as Work PC or My phone.',
                         icon: phone ? Icons.smartphone : Icons.desktop_windows_outlined),
                 ]),
               const _Section('Privacy', [

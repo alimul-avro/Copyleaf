@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:cryptography/cryptography.dart' as x;
 
+import '../core/device_names.dart';
 import '../core/store.dart';
 import '../core/vault_crypto.dart';
 import 'remote.dart';
@@ -118,6 +119,13 @@ class LanSync {
   List<LanDevice> get pairs {
     final best = devices.toSet();
     return [..._devices.values.where((d) => !best.contains(d)), ...best].where((d) => !d.off && !d.rejected).toList();
+  }
+
+  /// A connected device has a new name.
+  void Function(String old, String now)? onNamed;
+  String _named(LanDevice d, String now) {
+    if (d.name != now) onNamed?.call(d.name, now);
+    return now;
   }
 
   bool get listening => _server != null;
@@ -259,7 +267,7 @@ class LanSync {
         device = await _welcome(wire, hi);
       } else {
         device = _devices[id]!;
-        device.name = _name(hi['name']);
+        device.name = _named(device, _name(hi['name']));
         await wire.writeJson({'t': 'hi', 'name': store.deviceName});
       }
       await _use(device, wire);
@@ -559,7 +567,7 @@ class LanSync {
             wire.close();
             continue;
           }
-          d.name = _name(hi['name']);
+          d.name = _named(d, _name(hi['name']));
           d.rejected = d.offThere = false;
           if (d._hosts.firstOrNull != host || d._port != port) {
             d._hosts = [host, ...d._hosts.where((h) => h != host)].take(5).toList();
@@ -834,6 +842,9 @@ class LanDevice {
   final String id;
   final Uint8List _key;
   String name;
+
+  /// As the person calls it.
+  String get label => DeviceNames.of(name);
   final bool isPhone;
 
   /// True for a PC that this device joined, false for a device that joined this one.

@@ -208,7 +208,7 @@ class FileActions {
     final one = what.length == 1 ? what.single : null, local = pane.spot.device == null, change = canChange;
     ({String name, IconData icon, String keys, VoidCallback run}) item(String name, IconData icon, VoidCallback run, [String keys = '']) => (name: name, icon: icon, keys: keys, run: run);
     return [
-      if (one != null) item('Open', Icons.open_in_browser, () => open(one), 'Enter'),
+      if (one != null) item('Open', Icons.open_in_browser, () => open(one), m.keyLabel(Hotkey.openFile)),
       if (one != null && one.dir && m.tabs) item('Open in a new tab', Icons.tab, () => openInTab(hub.below(pane.spot, one.name))),
       if (one != null && !one.dir) item('Open in its app', Icons.open_in_new, () => openOutside(one)),
       if (one != null && pane.query != null)
@@ -217,14 +217,14 @@ class FileActions {
           if (s != null) pane.go(s).then((_) => pane.select(one.name.split('/').last));
         }),
       null,
-      item('Copy', Icons.copy, () => hold(what, move: false), 'Ctrl + C'),
-      if (change) item('Cut', Icons.content_cut, () => hold(what, move: true), 'Ctrl + X'),
+      item('Copy', Icons.copy, () => hold(what, move: false), m.keyLabel(Hotkey.copy)),
+      if (change) item('Cut', Icons.content_cut, () => hold(what, move: true), m.keyLabel(Hotkey.cut)),
       item('Copy to…', Icons.drive_file_move_outline, () => sendTo(what, move: false)),
       if (change) item('Move to…', Icons.drive_file_move_outlined, () => sendTo(what, move: true)),
       if (other case final o? when o.spot.path.isNotEmpty) item('Copy to the other side', Icons.compare_arrows, () => send(pane.hold(what, move: false), o.spot), 'F8'),
       null,
-      if (one != null && change) item('Rename', Icons.drive_file_rename_outline, () => rename(one), 'F2'),
-      if (change) item('Delete', Icons.delete_outline, () => delete(what), 'Del'),
+      if (one != null && change) item('Rename', Icons.drive_file_rename_outline, () => rename(one), m.keyLabel(Hotkey.rename)),
+      if (change) item('Delete', Icons.delete_outline, () => delete(what), m.keyLabel(Hotkey.delete)),
       if (change) item('Delete for good', Icons.delete_forever_outlined, () => delete(what, forever: true), 'Shift + Del'),
       null,
       if (one != null && one.dir) item('Calculate the size', Icons.data_usage, () => attempt(context, () => pane.countNow(one))),
