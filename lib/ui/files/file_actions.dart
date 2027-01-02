@@ -228,7 +228,7 @@ class FileActions {
       if (change) item('Delete for good', Icons.delete_forever_outlined, () => delete(what, forever: true), 'Shift + Del'),
       null,
       if (one != null && one.dir) item('Calculate the size', Icons.data_usage, () => attempt(context, () => pane.countNow(one))),
-      if (one != null && one.dir && local && m.on(Feature.sharing)) item('Share with my devices', Icons.folder_shared_outlined, () => share(one)),
+      if (one != null && one.dir && local && m.on(Feature.sharing) && !hub.shareAll) item('Share with my devices', Icons.folder_shared_outlined, () => share(one)),
       if (one != null && local && Native.isWindows) item('Show in Windows Explorer', Icons.folder_open, () => Native.showInFolder(hub.below(pane.spot, one.name).path)),
       if (one != null) item('Properties', Icons.info_outline, () => properties(one)),
     ];

@@ -652,6 +652,47 @@ void main() {
     await t.runAsync(() => from.delete(recursive: true));
   }, skip: !Platform.isWindows);
 
+  for (final phone in [false, true]) {
+    testWidgets('Sharing a ${phone ? 'phone' : 'PC'} opens everything, or only what is picked', (t) async {
+      final m = await start(t, phone: phone);
+      expect(m.on(Feature.sharing), isFalse);
+      await t.tap(find.text('Files'));
+      await until(t, () => find.text('Sharing').evaluate().isNotEmpty);
+      await t.ensureVisible(find.text('Sharing'));
+      await t.tap(find.text('Sharing'));
+      await settle(t);
+      expect(find.text('Only what I choose'), findsNothing);
+      await t.tap(find.byType(Switch));
+      await settle(t);
+      await shoot(t, '${phone ? 'phone' : 'pc'}-share-ask-light');
+      await t.tap(find.text('Cancel'));
+      await settle(t);
+      expect(m.on(Feature.sharing), isFalse);
+      await t.tap(find.byType(Switch));
+      await settle(t);
+      await t.tap(find.text(phone ? 'Share all storage' : 'Share all drives'));
+      await until(t, () => m.on(Feature.sharing));
+      await settle(t);
+      expect(m.files.shareAll, isTrue);
+      expect(m.files.access('any'), isFalse);
+      if (!phone) expect(m.files.openDrives, isNotEmpty);
+      await shoot(t, '${phone ? 'phone' : 'pc'}-sharing-light');
+      await t.tap(find.text('Only what I choose'));
+      await settle(t);
+      expect(m.files.shareAll, isFalse);
+      expect(find.text('Add a folder'), findsOneWidget);
+      if (!phone) {
+        await until(t, () => find.byType(FilterChip).evaluate().isNotEmpty);
+        await t.tap(find.byType(FilterChip).first);
+        await settle(t);
+        expect(m.files.shares.single.whole, isTrue);
+        await shoot(t, 'pc-sharing-pick-light');
+      }
+      await t.runAsync(() => m.turn(Feature.files, false));
+      await settle(t);
+    });
+  }
+
   testWidgets('Files on a phone', (t) async {
     final m = await start(t, phone: true);
     await t.tap(find.text('Files'));
@@ -709,6 +750,7 @@ void main() {
     await settle(t);
     expect(find.text('Record video'), findsNothing);
     expect(find.text('See all captures'), findsOneWidget);
+    await t.runAsync(() => m.turn(Feature.sharing, true));
     await t.runAsync(() => m.turn(Feature.connect, false));
     expect(m.on(Feature.sharing), isFalse);
     expect(m.chosen(Feature.sharing), isTrue);

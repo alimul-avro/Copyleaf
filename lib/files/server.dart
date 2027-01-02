@@ -13,16 +13,20 @@ import 'wire.dart';
 
 /// A folder that the person opened for some of their devices.
 class Share {
-  Share({required this.id, required this.name, required this.path, Map<String, bool>? access}) : access = access ?? {};
+  Share({required this.id, required this.name, required this.path, this.whole = false, Map<String, bool>? access}) : access = access ?? {};
   Share.fromJson(Map<Object?, Object?> j)
       : id = j['id']! as String,
         name = j['name']! as String,
         path = j['path']! as String,
+        whole = j['whole'] == true,
         access = (j['access']! as Map).cast<String, bool>();
-  Map<String, Object?> toJson() => {'id': id, 'name': name, 'path': path, 'access': access};
+  Map<String, Object?> toJson() => {'id': id, 'name': name, 'path': path, 'access': access, if (whole) 'whole': true};
   final String id;
   String name;
   final String path;
+
+  /// A drive. The list of names for searches leaves it out, because it would never be finished.
+  final bool whole;
 
   /// By the id of a device: false to look, true to also change things. Others see nothing.
   final Map<String, bool> access;
@@ -55,6 +59,9 @@ class FileServer {
   final Future<Uint8List?> Function(String path, int size)? thumb;
 
   List<Share> shares = [];
+
+  /// Where Copyleaf keeps its clips and keys. Nobody gets in, even when the whole drive is shared.
+  String private = '';
 
   /// By the id of the pair.
   Map<String, Peer> _peers = {};
@@ -136,8 +143,9 @@ class FileServer {
 
   bool? _right(Share s, String peer) => s.access[peer];
 
-  /// The real path of `/share/folder/file`, after checking that [peer] may use it.
-  Future<String> _real(String path, String peer, {bool change = false, bool inside = false}) async {
+  /// The real path of `/share/folder/file`, after checking that [peer] may use it. With [all],
+  /// everything in it is used too.
+  Future<String> _real(String path, String peer, {bool change = false, bool inside = false, bool all = false}) async {
     final parts = path.split('/');
     if (parts.length < 2 || parts.first.isNotEmpty) throw FileProblem("This isn't shared with you.", kind: 'denied');
     final share = shares.where((s) => s.id == parts[1]).firstOrNull, right = share == null ? null : _right(share, peer);
@@ -152,12 +160,12 @@ class FileServer {
       }
     }
     final real = p.joinAll([share.path, ...rel]);
-    await _stay(share, real);
+    await _stay(share, real, all: all);
     return real;
   }
 
   /// A link inside the folder must not lead out of it.
-  Future<void> _stay(Share share, String real) async {
+  Future<void> _stay(Share share, String real, {bool all = false}) async {
     final root = await Directory(share.path).resolveSymbolicLinks().onError<FileSystemException>(
         (_, _) => throw FileProblem('"${share.name}" isn\'t there any more.', kind: 'gone'));
     var at = real;
@@ -176,6 +184,11 @@ class FileServer {
     final inRoot = p.equals(root, full) || p.isWithin(root, full);
     if (!inRoot || p.split(p.relative(full, from: root)).any((n) => n.toLowerCase() == binFolder)) {
       throw FileProblem("This leads out of the shared folder.", kind: 'denied');
+    }
+    if (private.isEmpty) return;
+    final own = await Directory(private).resolveSymbolicLinks().onError<FileSystemException>((_, _) => private);
+    if (p.equals(own, full) || p.isWithin(own, full) || all && p.isWithin(full, own)) {
+      throw FileProblem('Copyleaf keeps its own files closed.', kind: 'denied');
     }
   }
 
@@ -241,11 +254,11 @@ class FileServer {
         final done = await disk.write(real, Reading(m['size']! as int, m['modified']! as int, pieces(), () => root.future), m['from']! as int, policy, stop: stop);
         return ok(done);
       case 'rename':
-        return ok(await disk.call('rename', {'path': await _real(path, peer, change: true, inside: true), 'name': m['name']}));
+        return ok(await disk.call('rename', {'path': await _real(path, peer, change: true, inside: true, all: true), 'name': m['name']}));
       case 'delete':
-        return ok(await disk.call('delete', {'path': await _real(path, peer, change: true, inside: true), 'forever': m['forever']}));
+        return ok(await disk.call('delete', {'path': await _real(path, peer, change: true, inside: true, all: true), 'forever': m['forever']}));
       case 'move':
-        final from = await _real(path, peer, change: true, inside: true);
+        final from = await _real(path, peer, change: true, inside: true, all: true);
         return ok(await disk.call('move', {'path': from, 'to': await _real(m['to']! as String, peer, change: true, inside: true)}));
       case 'thumb':
         final b = await thumb?.call(await _real(path, peer), m['size'] as int? ?? 256);
@@ -278,7 +291,7 @@ class FileServer {
             {
               'from': i['from'],
               'to': await _real(i['to'] as String, peer, change: true, inside: true),
-              if (m['ticket'] == null) 'real': await _real(i['from'] as String, peer, change: m['move'] == true, inside: m['move'] == true),
+              if (m['ticket'] == null) 'real': await _real(i['from'] as String, peer, change: m['move'] == true, inside: m['move'] == true, all: true),
             }
         ];
         return ok(await runJob!(job, progress, stop));

@@ -61,7 +61,7 @@ class _PlacesListState extends State<PlacesList> {
     final why = !d.connected
         ? '${d.name} is not connected now. Open Copyleaf on it, on the same Wi-Fi or network.'
         : d.filesPort == null
-            ? '${d.name} has not shared a folder yet. On that device, open Files, then Shared folders, and choose what this device may see. It also needs the newest Copyleaf.'
+            ? '${d.name} shares nothing yet. On that device, open Files, then Sharing, and turn it on. It also needs the newest Copyleaf.'
             : null;
     if (why == null) return widget.onSpot((device: d.peerId ?? d.id, path: ''));
     unawaited(showDialog<void>(
@@ -128,7 +128,7 @@ class _PlacesListState extends State<PlacesList> {
               decoration: BoxDecoration(color: c.panel, borderRadius: BorderRadius.circular(12)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
                 const Text('Allow Copyleaf to manage files', style: TextStyle(fontWeight: FontWeight.w700)),
-                Text('Android asks once. Turn on "Allow access to manage all files". Your files stay on this phone, and other devices see only folders that you share.', style: TextStyle(color: c.muted)),
+                Text('Android asks once. Turn on "Allow access to manage all files". Your files stay on this phone, and other devices see them only if you share this phone.', style: TextStyle(color: c.muted)),
                 FilledButton(onPressed: () => attempt(context, Native.askFiles), child: const Text('Allow')),
               ]),
             ),

@@ -232,7 +232,9 @@ class FileEngine {
     _check = m['check'] == true;
     _syncOn = m['syncOn'] == true;
     _binDays = m['binDays']! as int;
-    server.shares = [for (final s in m['shares']! as List) Share.fromJson(s as Map)];
+    server
+      ..private = m['private'] as String? ?? ''
+      ..shares = [for (final s in m['shares']! as List) Share.fromJson(s as Map)];
     final serve = server.shares.any((s) => s.access.isNotEmpty), was = server.listening;
     if (serve) {
       await server.start();
@@ -244,7 +246,7 @@ class FileEngine {
     if (_indexOn) {
       try {
         _index ??= FileIndex(p.join(dir, 'names.db'));
-        _index!.keepOnly({for (final s in server.shares) s.path});
+        _index!.keepOnly({for (final s in server.shares) if (!s.whole) s.path});
       } on Object {
         _index = null; // Search works without it.
       }
@@ -562,7 +564,7 @@ class FileEngine {
   Future<void> _indexDue() async {
     final index = _index;
     if (!_indexOn || index == null || _indexing != null || !_background.open) return;
-    for (final s in server.shares.toList()) {
+    for (final s in server.shares.where((s) => !s.whole).toList()) {
       final made = index.made(s.path);
       if (made != null && DateTime.now().difference(made).inHours < _budget.indexHours) continue;
       final stop = _indexing = Stop();

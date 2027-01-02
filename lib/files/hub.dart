@@ -119,11 +119,57 @@ class FilesHub extends ChangeNotifier {
     changed();
   }
 
-  /// Nobody may open it until the person says who.
+  /// Whether the devices of this person see every drive, or only the picked [shares].
+  bool get shareAll => m.setting('shareAll') == true;
+
+  /// Opens this device to the others.
+  Future<void> shareThis({required bool all}) async {
+    m.set('shareAll', all);
+    if (all) await _findDrives();
+    await m.turn(Feature.sharing, true);
+  }
+
+  /// What a device may do on all drives: null is nothing, false is to look and copy.
+  bool? access(String device) => switch ((m.setting('shareAccess') as Map?)?[device]) { 0 => null, 2 => true, _ => false };
+  void setAccess(String device, bool? change) {
+    m.set('shareAccess', {...?(m.setting('shareAccess') as Map?)?.cast<String, Object?>(), device: switch (change) { null => 0, false => 1, true => 2 }});
+    changed();
+  }
+
+  List<({String path, String name})> _open = [];
+  List<({String path, String name})> get openDrives => _open;
+
+  Future<List<({String path, String name})>> drives() async => Native.isPhone
+      ? [for (final v in await Native.volumes()) (path: v.path, name: v.name.isEmpty ? 'Phone storage' : v.name)]
+      : Platform.isWindows
+          ? [for (final d in WindowsInfo.drives()) (path: d.path, name: d.name.isEmpty ? 'Drive ${_letter(d.path)}' : '${d.name} (${_letter(d.path)})')]
+          : [(path: '/', name: 'Files')];
+
+  Future<void> _findDrives() async {
+    try {
+      _open = await drives();
+    } on Exception catch (e) {
+      debugPrint('drives: $e');
+    }
+  }
+
+  /// What others can open now.
+  List<Share> get _served {
+    if (!m.on(Feature.sharing)) return const [];
+    if (!shareAll) return shares;
+    final who = {
+      for (final d in devices)
+        d.peerId ?? d.id: ?access(d.peerId ?? d.id),
+    };
+    // The id stays the same, so that a copy that was interrupted can go on.
+    return [for (final d in _open) Share(id: 'drive-${d.path.toLowerCase().replaceAll(RegExp('[^a-z0-9]+'), '-')}', name: d.name, path: d.path, whole: true, access: who)];
+  }
+
+  /// The devices that are connected now may look at it. The person can change that.
   Share? addShare(String path, String name) {
     final old = shares.where((s) => p.equals(s.path, path)).firstOrNull;
     if (old != null) return old;
-    final s = Share(id: newId(), name: name, path: path);
+    final s = Share(id: newId(), name: name, path: path, access: {for (final d in devices) d.peerId ?? d.id: false}, whole: p.equals(p.rootPrefix(path), path) || _open.any((d) => p.equals(d.path, path)));
     shares.add(s);
     saveShares();
     return s;
@@ -137,7 +183,7 @@ class FilesHub extends ChangeNotifier {
 
   // The engine
 
-  bool get _sharing => m.on(Feature.sharing) && shares.any((s) => s.access.isNotEmpty);
+  bool get _sharing => m.on(Feature.sharing) && (shareAll ? devices.any((d) => access(d.peerId ?? d.id) != null) : shares.any((s) => s.access.isNotEmpty));
   bool get _wanted =>
       m.on(Feature.files) &&
       (_users > 0 ||
@@ -186,12 +232,15 @@ class FilesHub extends ChangeNotifier {
         await _look();
         final e = await EngineLink.start(
             init: {'dir': p.join(m.folder.path, 'files'), 'localOnly': m.testNetwork, if (m.testNetwork) 'port': 0}, onMessage: _take, host: _host);
+        if (shareAll) await _findDrives();
         if (Native.isPhone) _volumes = [for (final v in await Native.volumes()) v.path];
         _engine = e;
         _setup = _peers = '';
         _tell();
         _watch = Timer.periodic(const Duration(seconds: 30), (_) async {
           await _look();
+          // A USB drive may have come or gone.
+          if (shareAll && m.on(Feature.sharing)) await _findDrives();
           _tell();
         });
         return e;
@@ -256,7 +305,7 @@ class FilesHub extends ChangeNotifier {
     if (e == null) return;
     final setup = {
       't': 'setup', 'budget': budget.toJson(), 'volumes': _volumes, 'check': check, 'syncOn': m.on(Feature.folderSync), 'binDays': binDays, //
-      'index': m.on(Feature.quickSearch), 'shares': [if (m.on(Feature.sharing)) for (final s in shares) s.toJson()],
+      'index': m.on(Feature.quickSearch), 'shares': [for (final s in _served) s.toJson()], 'private': m.folder.path,
     };
     if (jsonEncode(setup) case final now when now != _setup) {
       _setup = now;

@@ -17,6 +17,7 @@ import '../sync/oauth.dart';
 import 'captures.dart';
 import 'cleanup.dart';
 import 'common.dart';
+import 'files/tools.dart' show askToShare;
 import 'pairing.dart';
 import 'theme.dart';
 import 'translate.dart';
@@ -123,7 +124,8 @@ const settingTips = {
   'Connect my devices': 'Lets Copyleaf find and talk to your phone and PCs on your own network. Off: it uses no network at all, except for updates and free storage that you set up.',
   'Share clips between devices': 'Copy on one device, paste on another. Off: your devices stay connected for files, but clips stay where they are.',
   'File manager': 'A place to browse, copy, move, rename, delete and search files, on this device and on your others. Off: nothing about files runs.',
-  'Share my folders': 'Lets devices that you allow open folders that you chose. Off: nobody can open any file here, whatever you shared before.',
+  'Share this PC': 'Lets your own connected devices open the files here. You share all drives, or pick drives and folders yourself. Off: nobody can open any file here.',
+  'Share this phone': 'Lets your own connected devices open the files here. You share all storage, or pick folders yourself. Off: nobody can open any file here.',
   'Keep folders in step': 'Keeps the same files in a folder here and a folder on another device. Off: nothing is compared or copied by itself.',
   'Fast search': 'Remembers the names in your shared folders, so that searches answer at once. Off: a search looks through the folder each time, which is slower but uses nothing in between.',
   'Folder sizes': 'Shows how large each folder is. Off: folders show no size until you ask for one.',
@@ -247,7 +249,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   _Row(
                       f.label,
                       m.chosen(f) && !m.on(f) ? 'Needs "${f.needs.firstWhere((n) => !m.on(n)).label}".' : f.note,
-                      Switch(value: m.on(f), onChanged: f.needs.every(m.on) ? (v) => m.turn(f, v) : null),
+                      Switch(value: m.on(f), onChanged: f.needs.every(m.on) ? (v) => f == Feature.sharing && v ? askToShare(context, m.files) : m.turn(f, v) : null),
                       icon: f.icon),
             ]),
             _Section('Speed and storage', [

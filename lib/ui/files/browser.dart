@@ -385,7 +385,7 @@ class _BrowserState extends State<Browser> {
     final Widget list;
     if (s.path.isEmpty) {
       list = pane.roots.isEmpty
-          ? const Empty('Nothing shared with this device', 'On the other device, open Files, then Shared folders, and allow this device.')
+          ? const Empty('Nothing shared with this device', 'On the other device, open Files, then Sharing, and allow this device.')
           : ListView(padding: const EdgeInsets.all(12), children: [for (final r in pane.roots) _root(context, r)]);
     } else if (pane.entries.isEmpty) {
       list = pane.searching ? const SizedBox() : Empty(pane.query == null ? 'This folder is empty' : 'Nothing found', pane.query == null ? 'Paste something here, or make a folder.' : 'Try fewer words.');

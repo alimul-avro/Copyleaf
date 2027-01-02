@@ -196,9 +196,15 @@ class AppModel extends ChangeNotifier {
   bool on(Feature f) => f.here && chosen(f) && f.needs.every(on);
 
   /// The switch itself.
-  bool chosen(Feature f) => !_off.contains(f.name);
+  bool chosen(Feature f) {
+    if (f != Feature.sharing) return !_off.contains(f.name);
+    // Opens this device to others, so it is off until the person turns it on. The first test
+    // version had no such choice, and shared only folders that were picked one by one.
+    return _settings['shareThis'] as bool? ?? (!_off.contains(f.name) && ((_settings['shares'] as List?)?.isNotEmpty ?? false));
+  }
 
   Future<void> turn(Feature f, bool on) async {
+    if (f == Feature.sharing) _settings['shareThis'] = on;
     final off = _off;
     on ? off.remove(f.name) : off.add(f.name);
     _settings['off'] = off.toList();

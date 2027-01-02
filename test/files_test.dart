@@ -189,6 +189,28 @@ void main() {
     expect(pc.open.listSync(), hasLength(1));
   });
 
+  test('a whole drive is open, but not what Copyleaf keeps', () async {
+    final app = p.join(phone.home.path, 'app'), root = p.rootPrefix(phone.home.path);
+    String at(String real) => '/drive/${p.split(p.relative(real, from: root)).join('/')}';
+    phone.file('a.txt', [1, 2, 3]);
+    File(p.join(app, 'key.bin')).writeAsStringSync('secret');
+    phone.extra = {
+      'private': app,
+      'shares': [{'id': 'drive', 'name': 'Drive', 'path': root, 'whole': true, 'access': {'pc': true}}],
+    };
+    await phone.setup();
+    expect(await pc.names('phone', '/drive'), isNotEmpty);
+    expect(await pc.names('phone', at(phone.open.path)), ['a.txt']);
+    await expectLater(pc.call('phone', 'list', {'path': at(app)}), problem('denied'));
+    await expectLater(pc.call('phone', 'text', {'path': at(p.join(app, 'key.bin'))}), problem('denied'));
+    await expectLater(pc.call('phone', 'delete', {'path': at(app)}), problem('denied'));
+    await expectLater(pc.call('phone', 'delete', {'path': at(phone.home.path)}), problem('denied'));
+    await expectLater(pc.call('phone', 'rename', {'path': at(phone.home.path), 'name': 'x'}), problem('denied'));
+    await pc.call('phone', 'rename', {'path': at(p.join(phone.open.path, 'a.txt')), 'name': 'b.txt'});
+    expect(phone.file('b.txt').existsSync(), isTrue);
+    await expectLater(tablet.call('phone', 'list', {'path': '/drive'}), problem('denied'));
+  });
+
   test('a link does not lead out of a shared folder', () async {
     Directory(p.join(phone.home.path, 'secret')).createSync();
     File(p.join(phone.home.path, 'secret', 's.txt')).writeAsStringSync('s');

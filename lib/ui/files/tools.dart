@@ -4,12 +4,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../app_model.dart';
+import '../../core/features.dart';
 import '../../files/copier.dart' show sizeText;
 import '../../files/engine.dart';
 import '../../files/folder_sync.dart';
 import '../../files/hub.dart';
 import '../../files/names.dart';
 import '../../files/server.dart' show Share;
+import '../../platform/native.dart';
 import '../common.dart';
 import '../theme.dart';
 import 'file_actions.dart';
@@ -111,74 +113,165 @@ class _Transfers extends StatelessWidget {
       });
 }
 
-// Shared folders
+// Sharing
 
-class _Sharing extends StatelessWidget {
+String get _every => Native.isPhone ? 'All storage' : 'All drives';
+
+/// Turns sharing on, after the person read what that opens and for whom.
+Future<void> askToShare(BuildContext context, FilesHub hub) async {
+  final me = Native.isPhone ? 'phone' : 'PC';
+  final all = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text('Share this $me?'),
+      content: SizedBox(
+          width: 380,
+          child: Text('${Native.isPhone ? 'All storage of this phone, with its memory card,' : 'All drives of this PC'} can then be opened by every device that you connect, now or later. '
+              'They can look and copy. You decide which of them may also change or delete files.\n\nYou can also choose only some ${Native.isPhone ? '' : 'drives or '}folders.')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+        OutlinedButton(onPressed: () => Navigator.pop(c, false), child: const Text('Choose myself')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: Text('Share ${_every.toLowerCase()}')),
+      ],
+    ),
+  );
+  if (all == null || !context.mounted) return;
+  await hub.shareThis(all: all);
+  if (!all && context.mounted) openTool(context, FileTool.sharing);
+  // Android asks for this once. Without it there is nothing to share.
+  if (!await Native.filesAllowed()) await Native.askFiles();
+}
+
+class _Sharing extends StatefulWidget {
   const _Sharing(this.hub);
   final FilesHub hub;
+  @override
+  State<_Sharing> createState() => _SharingState();
+}
 
-  Future<void> _add(BuildContext context) async {
+class _SharingState extends State<_Sharing> {
+  FilesHub get hub => widget.hub;
+  List<({String path, String name})> _drives = [];
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(hub.drives().then((d) => mounted ? setState(() => _drives = d) : null, onError: (Object e) => debugPrint('drives: $e')));
+  }
+
+  Future<void> _add() async {
     final s = await pickFolder(context, hub, title: 'Share a folder', ok: 'Share', anyDevice: false);
-    if (s == null || !context.mounted) return;
-    final whole = hub.parentOf(s)?.path.isEmpty ?? true;
-    if (whole && !await confirm(context, 'Share the whole drive?', 'Devices that you allow can then see everything on ${hub.nameOf(s)}. A single folder is safer.', 'Share all')) return;
-    hub.addShare(s.path, hub.nameOf(s));
+    if (s != null && mounted) hub.addShare(s.path, hub.nameOf(s));
+  }
+
+  void _remove(Share s) {
+    hub.shares.remove(s);
+    hub.saveShares();
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-      listenable: hub,
+      listenable: Listenable.merge([hub, hub.m]),
       builder: (context, _) {
-        final c = Leaf.of(context);
+        final c = Leaf.of(context), m = hub.m, on = m.on(Feature.sharing), all = hub.shareAll;
+        Share? drive(String path) => hub.shares.where((s) => p.equals(s.path, path)).firstOrNull;
         return ListView(padding: _edge, children: [
-          _hint(context, 'Nothing on this device is open to others until you add a folder here and choose who may use it. Everything travels encrypted and stays on your network.'),
-          for (final s in hub.shares) _Card(child: _share(context, c, s)),
-          Align(alignment: Alignment.centerLeft, child: FilledButton.icon(onPressed: () => _add(context), icon: const Icon(Icons.add, size: 18), label: const Text('Add a folder'))),
+          _Card(
+            child: Row(spacing: 12, children: [
+              Icon(Icons.folder_shared_outlined, color: c.accent),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(Feature.sharing.label, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  Text(
+                      !m.on(Feature.connect)
+                          ? 'Needs "${Feature.connect.label}" in Settings.'
+                          : on
+                              ? 'Only your connected devices can open it, encrypted and on your own network.'
+                              : 'Off. No other device can open a file here.',
+                      style: TextStyle(fontSize: 13, color: c.muted)),
+                ]),
+              ),
+              Switch(
+                  value: on,
+                  onChanged: !m.on(Feature.connect) ? null : (v) => v ? unawaited(askToShare(context, hub)) : unawaited(m.turn(Feature.sharing, false))),
+            ]),
+          ),
+          if (on) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 14),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    segments: [ButtonSegment(value: true, label: Text(_every)), const ButtonSegment(value: false, label: Text('Only what I choose'))],
+                    selected: {all},
+                    onSelectionChanged: (v) => unawaited(hub.shareThis(all: v.single))),
+              ),
+            ),
+            if (all)
+              _Card(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(hub.openDrives.isEmpty ? 'No storage can be opened now.' : hub.openDrives.map((d) => d.name).join(', '), style: const TextStyle(fontWeight: FontWeight.w600)),
+                  Text('New drives are added by themselves. The files of Windows or Android, and the clips and keys of Copyleaf, stay protected.', style: TextStyle(fontSize: 12, color: c.muted)),
+                  _who(c, hub.access, hub.setAccess),
+                ]),
+              )
+            else ...[
+              if (_drives.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final d in _drives)
+                      FilterChip(
+                          label: Text(d.name),
+                          selected: drive(d.path) != null,
+                          onSelected: (v) => v ? hub.addShare(d.path, d.name) : _remove(drive(d.path)!)),
+                  ]),
+                ),
+              for (final s in hub.shares)
+                _Card(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(spacing: 12, children: [
+                      Icon(s.whole ? Icons.storage_outlined : Icons.folder_outlined, color: c.accent),
+                      Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(s.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        Text(s.path, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: c.muted)),
+                      ])),
+                      IconButton(tooltip: 'Stop sharing', onPressed: () => _remove(s), icon: const Icon(Icons.close)),
+                    ]),
+                    _who(c, (id) => s.access[id], (id, v) => hub.allow(s, id, v)),
+                  ]),
+                ),
+              Align(alignment: Alignment.centerLeft, child: FilledButton.icon(onPressed: _add, icon: const Icon(Icons.add, size: 18), label: const Text('Add a folder'))),
+            ],
+          ],
         ]);
       });
 
-  Widget _share(BuildContext context, Leaf c, Share s) {
-    final gone = s.access.keys.where((id) => hub.device(id) == null).length;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(spacing: 12, children: [
-        Icon(Icons.folder_shared_outlined, color: c.accent),
-        Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(s.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-          Text(s.path, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: c.muted)),
-        ])),
-        IconButton(
-            tooltip: 'Stop sharing',
-            onPressed: () {
-              hub.shares.remove(s);
-              hub.saveShares();
-            },
-            icon: const Icon(Icons.close)),
-      ]),
-      if (hub.devices.isEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Connect a device first. Open Settings, then Sync.', style: TextStyle(color: c.muted))),
-      for (final d in hub.devices)
-        Row(children: [
-          Icon(d.isPhone ? Icons.smartphone : Icons.desktop_windows_outlined, size: 18, color: c.muted),
-          const SizedBox(width: 10),
-          Expanded(child: Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
-          DropdownButton<int>(
-            value: switch (s.access[d.peerId ?? d.id]) { null => 0, false => 1, true => 2 },
-            underline: const SizedBox(),
-            borderRadius: BorderRadius.circular(10),
-            style: DefaultTextStyle.of(context).style,
-            items: const [
-              DropdownMenuItem(value: 0, child: Text('No access')),
-              DropdownMenuItem(value: 1, child: Text('Can look and copy')),
-              DropdownMenuItem(value: 2, child: Text('Can change')),
-            ],
-            onChanged: (v) => hub.allow(s, d.peerId ?? d.id, switch (v) { 1 => false, 2 => true, _ => null }),
-          ),
-        ]),
-      if (gone > 0) Text('${count(gone, 'removed device')} had access before, and can no longer connect.', style: TextStyle(fontSize: 12, color: c.muted)),
-    ]);
-  }
+  /// What each device may do.
+  Widget _who(Leaf c, bool? Function(String id) now, void Function(String id, bool? change) set) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (hub.devices.isEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Connect a device first. Open Settings, then Sync.', style: TextStyle(color: c.muted))),
+        for (final d in hub.devices)
+          Row(children: [
+            Icon(d.isPhone ? Icons.smartphone : Icons.desktop_windows_outlined, size: 18, color: c.muted),
+            const SizedBox(width: 10),
+            Expanded(child: Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
+            DropdownButton<int>(
+              value: switch (now(d.peerId ?? d.id)) { null => 0, false => 1, true => 2 },
+              underline: const SizedBox(),
+              borderRadius: BorderRadius.circular(10),
+              style: DefaultTextStyle.of(context).style,
+              items: const [
+                DropdownMenuItem(value: 0, child: Text('No access')),
+                DropdownMenuItem(value: 1, child: Text('Can look and copy')),
+                DropdownMenuItem(value: 2, child: Text('Can change')),
+              ],
+              onChanged: (v) => set(d.peerId ?? d.id, switch (v) { 1 => false, 2 => true, _ => null }),
+            ),
+          ]),
+      ]);
 }
-
 // Folder sync
 
 class _Syncs extends StatelessWidget {

@@ -17,7 +17,7 @@ import 'tools.dart';
 
 enum FileTool {
   transfers('Transfers', Icons.swap_vert),
-  sharing('Shared folders', Icons.folder_shared_outlined, Feature.sharing),
+  sharing('Sharing', Icons.folder_shared_outlined),
   sync('Folders in step', Icons.sync_outlined, Feature.folderSync),
   storage('Storage', Icons.pie_chart_outline),
   duplicates('Duplicates', Icons.file_copy_outlined),
