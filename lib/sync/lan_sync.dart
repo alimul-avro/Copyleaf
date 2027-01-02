@@ -60,6 +60,46 @@ class LanSync {
   DateTime _tokenEnds = DateTime(0);
   bool _active = true, _closed = false, _findable = false;
   LanAsk? _asking;
+  bool _on = true, _clips = true;
+  int? _filesPort;
+
+  /// Whether devices stay connected at all. Off, nothing listens, searches or connects.
+  bool get on => _on;
+  Future<void> setOn(bool on) async {
+    if (_on == on) return;
+    _on = on;
+    if (on) {
+      if (_findable || _devices.values.any((d) => !d.isHub)) await _listen();
+      resume();
+    } else {
+      pause();
+      _stopListening();
+    }
+    _notify();
+  }
+
+  /// Whether clips travel between the devices. Files don't need it.
+  set clips(bool on) {
+    if (_clips == on) return;
+    _clips = on;
+    // Every connection starts again, and says what it wants.
+    for (final d in _devices.values) {
+      d._link?.close();
+      if (d._wake?.isCompleted == false) d._wake!.complete();
+    }
+  }
+
+  /// Tells the other devices where this one answers questions about files. Null is nowhere.
+  set filesPort(int? port) {
+    if (_filesPort == port) return;
+    _filesPort = port;
+    _devices.values.forEach(_sayFiles);
+  }
+
+  void _sayFiles(LanDevice d) => unawaited(d._link?.wire.writeJson({'t': 'files', 'port': _filesPort}).catchError((Object _) {}));
+
+  /// A key that only files use, so that the two kinds of connections can't be mixed up.
+  static Uint8List filesKey(LanDevice d) => Uint8List.fromList(Hmac(sha256, d._key).convert(utf8.encode('copyleaf-files-key-1')).bytes);
   DateTime _quietUntil = DateTime(0);
 
   /// The devices that joined this one, and the PCs that this one joined.
@@ -79,7 +119,7 @@ class LanSync {
   bool get findable => _findable;
   Future<void> setFindable(bool on) async {
     _findable = on;
-    if (on) return _listen();
+    if (on) return _listen(); // Later, while connections are off.
     _stopIfUnused();
   }
 
@@ -107,6 +147,7 @@ class LanSync {
       _meets[key as String] = (id: value['id'] as String, key: value['key'] as String);
     }
     _unwanted.addAll((j['unwanted'] as List? ?? []).cast<String>());
+    if (!_on) return;
     if (_devices.values.any((d) => !d.isHub)) await _listen();
     for (final d in _devices.values.where((d) => d.isHub)) {
       unawaited(_stayConnected(d));
@@ -127,7 +168,7 @@ class LanSync {
   // The meeting point
 
   Future<void> _listen() async {
-    if (_server != null) return;
+    if (_server != null || !_on) return;
     final any = localOnly ? InternetAddress.loopbackIPv4 : InternetAddress.anyIPv4;
     try {
       _server = await ServerSocket.bind(any, port);
@@ -153,6 +194,7 @@ class LanSync {
 
   /// Makes a code that one device can use once, within five minutes.
   Future<String> pairingCode() async {
+    _mustBeOn();
     await _listen();
     _token = base64Url.encode(randomBytes(32)).replaceAll('=', '');
     _tokenEnds = DateTime.now().add(_pairFor);
@@ -161,6 +203,10 @@ class LanSync {
     return Uri(scheme: 'copyleaf', host: 'pair', queryParameters: {
       'v': '1', 't': _token!, 'i': _id, 'h': hosts.take(4).join(','), 'p': '${_server!.port}', 'n': store.deviceName, //
     }).toString();
+  }
+
+  void _mustBeOn() {
+    if (!_on) throw SyncError('Turn on "Connect my devices" in Settings first.');
   }
 
   void endPairing() {
@@ -368,6 +414,7 @@ class LanSync {
 
   /// The PCs on this network that this device hasn't joined yet.
   Future<List<LanPlace>> nearby() async {
+    if (!_on) return [];
     final known = {_id, for (final d in _devices.values) if (d.isHub) d.hubId};
     final found = <String, LanPlace>{};
     for (final p in await _search('?')) {
@@ -435,6 +482,7 @@ class LanSync {
 
   /// Joins the PC that shows [code].
   Future<LanDevice> join(String code) async {
+    _mustBeOn();
     final u = Uri.tryParse(code.trim());
     final q = u?.queryParameters ?? const {};
     if (u == null || u.scheme != 'copyleaf' || u.host != 'pair' || q['t'] == null || q['i'] == null) {
@@ -594,14 +642,21 @@ class LanSync {
   Future<void> _use(LanDevice d, _Wire wire) async {
     if (_closed || d._removed || d.off) return wire.close();
     d._link?.close();
-    final link = d._link = _Link(store, wire, (id) => onNewClip?.call(id), (m) => _met(d, m));
+    final link = d._link = _Link(store, wire, (id) => onNewClip?.call(id), (m) => _met(d, m), clips: _clips, onFiles: (port) {
+      d.filesPort = port;
+      _notify();
+    });
     d.lastSeen = DateTime.now();
     _notify();
     final running = link.run();
     _introduceAll();
+    if (_filesPort != null) _sayFiles(d);
     await running;
     d.lastSeen = DateTime.now();
-    if (d._link == link) d._link = null;
+    if (d._link == link) {
+      d._link = null;
+      d.filesPort = null;
+    }
     _notify();
   }
 
@@ -648,6 +703,7 @@ class LanSync {
   }
 
   void resume() {
+    if (!_on) return;
     _active = true;
     for (final d in _devices.values.where((d) => d.isHub)) {
       final w = d._wake;
@@ -797,6 +853,10 @@ class LanDevice {
   Completer<void>? _wake;
 
   bool get connected => _link != null;
+
+  /// Where it answers questions about files. Null while it shares nothing or is away.
+  int? filesPort;
+  String? get host => _link?.wire.host;
 }
 
 /// Messages over one TCP connection: a length of four bytes, then the message.
@@ -804,10 +864,16 @@ class _Wire {
   _Wire(this._socket) {
     _socket.setOption(SocketOption.tcpNoDelay, true);
     _in = StreamIterator(_socket);
+    try {
+      host = _socket.remoteAddress.address;
+    } on SocketException {
+      // It has left already.
+    }
     // Errors reach the reader. This one only keeps them from being reported twice.
     unawaited(_socket.done.catchError((Object _) {}));
   }
   final Socket _socket;
+  String? host;
   late final StreamIterator<Uint8List> _in;
   final _have = BytesBuilder(copy: false);
   static const _firstLimit = 4096;
@@ -888,11 +954,15 @@ class _Wire {
 
 /// Keeps two stores equal while they are connected.
 class _Link {
-  _Link(this.store, this.wire, this.onNewClip, this.onMeet);
+  _Link(this.store, this.wire, this.onNewClip, this.onMeet, {required this.clips, required this.onFiles});
   final Store store;
   final _Wire wire;
   final void Function(String id) onNewClip;
   final Future<void> Function(Map<String, dynamic> m) onMeet;
+
+  /// Without clips, this side neither says what it has nor takes what arrives.
+  final bool clips;
+  final void Function(int? port) onFiles;
 
   /// The versions that the other side has.
   Map<String, int>? _known;
@@ -903,15 +973,18 @@ class _Link {
   Future<void> run() async {
     final ping = Timer.periodic(const Duration(seconds: 15), (_) => wire.writeJson({'t': 'ping'}).catchError((Object _) {}));
     try {
-      unawaited(wire.writeJson({'t': 'have', 'v': store.syncVersions()}).catchError((Object _) {}));
+      if (clips) unawaited(wire.writeJson({'t': 'have', 'v': store.syncVersions()}).catchError((Object _) {}));
       while (true) {
         final m = await wire.read();
         if (m.isEmpty) throw const FormatException();
         if (m[0] == 1) {
-          await _receive(m);
+          if (clips) await _receive(m);
         } else {
           final j = _Wire._map(Uint8List.sublistView(m, 1));
-          if (j['t'] == 'have') {
+          if (j['t'] == 'files') {
+            final port = j['port'];
+            onFiles(port is int && port > 0 && port < 65536 ? port : null);
+          } else if (j['t'] == 'have' && clips) {
             _known = (j['v'] as Map).cast<String, int>();
             unawaited(push());
           } else if (j['t'] == 'meet') {
