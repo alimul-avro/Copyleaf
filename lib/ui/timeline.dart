@@ -292,14 +292,16 @@ class _ClipPaneState extends State<ClipPane> {
                 padding: EdgeInsets.only(top: i == 0 ? 2 : 10, bottom: 4),
                 child: Row(spacing: 8, children: [
                   Icon(phone ? Icons.smartphone : Icons.desktop_windows_outlined, size: 18, color: c.accent),
-                  Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
+                  Expanded(
+                      child: Row(spacing: 8, children: [
+                    Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
                   Text('$n', style: TextStyle(fontSize: 13, color: c.muted)),
                   IconButton(
                       tooltip: 'Rename this device',
                       visualDensity: VisualDensity.compact,
                       onPressed: () => askDeviceName(context, name),
                       icon: Icon(Icons.edit_outlined, size: 16, color: c.muted)),
-                  const Spacer(),
+                  ])),
                   Icon(_closed.contains(name) ? Icons.expand_more : Icons.expand_less, size: 20, color: c.muted),
                 ]),
               )),
