@@ -1,0 +1,203 @@
+{
+ "title": "Clipboard Manager for Windows and Android",
+ "kind": "App screens with sample clips",
+ "app": "UtilitiesApplication",
+ "os": "Windows, Android",
+ "meet": {
+  "text": "Copyleaf keeps your clipboard history on Windows and Android, finds any clip as you type, and keeps your PCs and phones in step over your own Wi-Fi, encrypted and without a cloud.",
+  "points": [
+   ["Nothing gets lost", "A history of text, formatted text, pictures and files."],
+   ["Paste without switching", "A paste menu over the app you're using, with Ctrl + Shift + V."],
+   ["PC and phone in step", "Real-time sync over your own Wi-Fi, encrypted, without an account."],
+   ["Capture the screen", "Screenshots, recordings and a text extractor on Windows."],
+   ["Translate anything", "Live translation over any part of the Windows screen, in 58 languages."],
+   ["Yours alone", "Clips are encrypted on the device, with no account and no tracking."]
+  ]
+ },
+ "problem": "You copy a second thing and the first one is gone. A link you copied on your phone isn't on your PC. Many clipboard managers want an account or run on one kind of device.",
+ "answer": "Copyleaf keeps your clipboard history on Windows and Android, finds any clip as you type, and keeps your PCs and phones in step over your own Wi-Fi, encrypted and without a cloud.",
+ "steps": [
+  {
+   "image": "tour/1.webp",
+   "focus": [50, 50, 1],
+   "title": "Everything you copied",
+   "text": "Text, formatted text, pictures and files, newest first, with the device each one came from. Pin what you need often."
+  },
+  {
+   "image": "tour/2.webp",
+   "focus": [50, 50, 1],
+   "title": "The paste menu",
+   "text": "Press Ctrl + Shift + V over the app you're using, then type to search or press a number to paste."
+  },
+  {
+   "image": "tour/3.webp",
+   "focus": [15, 20, 1.5],
+   "title": "Find any clip",
+   "text": "Search everything as you type, or only what came from a PC or a phone."
+  },
+  {
+   "image": "tour/4.webp",
+   "focus": [50, 50, 1],
+   "title": "Folders and lists",
+   "text": "Keep saved replies in folders, and put clips in a list to paste them one after another. A folder can have a password."
+  },
+  {
+   "image": "tour/5.webp",
+   "focus": [50, 45, 1.5],
+   "title": "Change text in one step",
+   "text": "Switch the case, clean up, sort lines, convert, add up numbers, read aloud and more."
+  },
+  {
+   "image": "tour/6.webp",
+   "focus": [0, 60, 1.7],
+   "title": "One menu to capture",
+   "text": "Screenshots, video, text and translation from the screen, each with a shortcut you can change."
+  },
+  {
+   "image": "tour/7.webp",
+   "focus": [20, 30, 1.4],
+   "title": "Screenshots",
+   "text": "Mark an area, press Alt + S for the active window, or take the full screen. Copy it, save it, or draw on it."
+  },
+  {
+   "image": "tour/8.webp",
+   "focus": [50, 60, 1],
+   "title": "Screen recorder",
+   "text": "Record an area, a window or the full screen to a video. Pause and stop from a small bar that isn't in the video."
+  },
+  {
+   "image": "tour/9.webp",
+   "focus": [50, 50, 1],
+   "title": "Copy text you can't select",
+   "text": "Press Alt + Shift + T and drag over text in a picture, a video or a window. It works offline, without limits."
+  },
+  {
+   "image": "tour/21.webp",
+   "focus": [50, 50, 1],
+   "title": "Translate what is on your screen",
+   "text": "Press Alt + Shift + L and drag over text in a video, a game or a picture. The translation appears in its place and follows when the text changes."
+  },
+  {
+   "image": "tour/22.webp",
+   "focus": [50, 50, 1],
+   "title": "Translate from anywhere",
+   "text": "Select text in any app and press Alt + Shift + D. With nothing selected, it translates what you copied last, also a screenshot."
+  },
+  {
+   "image": "tour/10.webp",
+   "focus": [50, 50, 1],
+   "title": "Mark up a picture",
+   "text": "Crop, draw, add arrows, boxes and text, or hide a part."
+  },
+  {
+   "image": "tour/11.webp",
+   "focus": [100, 20, 1.9],
+   "title": "Save any clip as a file",
+   "text": "A picture becomes PNG or JPG, text becomes TXT or HTML, and recordings go where you want them."
+  },
+  {
+   "image": "tour/12.webp",
+   "focus": [50, 50, 1],
+   "title": "In step over your Wi-Fi",
+   "text": "Copy on one device and paste on another, encrypted and without a cloud. Any number of PCs and phones stay connected."
+  },
+  {
+   "image": "tour/13.webp",
+   "focus": [50, 50, 1],
+   "title": "Connect once",
+   "text": "Devices find each other. Allow it if both show the same number, or scan a QR code."
+  },
+  {
+   "image": "tour/14.webp",
+   "focus": [50, 50, 1],
+   "title": "On your phone too",
+   "text": "Tap Save to keep what you copied, or share text and pictures to Copyleaf from another app."
+  },
+  {
+   "image": "tour/15.webp",
+   "focus": [50, 50, 1],
+   "title": "More on the phone",
+   "text": "See a nearby PC, take the text out of a picture, and choose what Copyleaf saves for you."
+  },
+  {
+   "image": "tour/16.webp",
+   "focus": [50, 50, 1],
+   "title": "Set it up once",
+   "text": "Choose your shortcuts, folders and what happens to a screenshot. Every setting has a tip in plain words."
+  },
+  {
+   "image": "tour/17.webp",
+   "focus": [50, 50, 1],
+   "title": "See what was copied",
+   "text": "A small bubble shows each copy and goes away by itself. You can turn it off."
+  },
+  {
+   "image": "tour/18.webp",
+   "focus": [50, 50, 1],
+   "title": "A sound when it saves",
+   "text": "Pick one of five short sounds, use your own file, or turn it off."
+  },
+  {
+   "image": "tour/19.webp",
+   "focus": [50, 50, 1],
+   "title": "Always up to date",
+   "text": "New versions install by themselves, and only when they are signed by this project."
+  },
+  {
+   "image": "tour/20.webp",
+   "focus": [50, 50, 1],
+   "title": "Light and dark",
+   "text": "Copyleaf follows your system, or stays the way you like it."
+  }
+ ],
+ "features": [
+  "Clipboard history for text, formatted text, pictures and files",
+  "Paste menu over the app you're using, with Ctrl + Shift + V",
+  "Search as you type, pinned clips, folders, ordered lists and folder passwords",
+  "Text actions: change case, clean up, sort, convert, calculate, count and more",
+  "Search the web and read aloud from any text clip",
+  "Text editor, and a picture editor with crop, pen, arrows, boxes and text",
+  "Screenshots of an area, the active window or the full screen on Windows",
+  "Screen recorder to MP4 for an area, a window or the full screen on Windows",
+  "Text extractor for anything on the Windows screen, offline and without limits",
+  "Live translation over any part of the Windows screen, in 58 languages",
+  "Translation of selected text, clips and screenshots on Windows, offline after the first download",
+  "Text from pictures on Android, read on the phone",
+  "Save as a file: pictures, text, recordings and copied files",
+  "Real-time sync between any number of PCs and phones on your own network",
+  "Encrypted cloud sync through WebDAV storage or a folder, if you want it",
+  "Bubbles and copy sounds, each with its own switch",
+  "Shortcuts and folders set once, with a plain tip beside every setting",
+  "Clips encrypted on the device, with no account and no tracking",
+  "Light and dark themes, and updates by itself",
+  "Good for writers, students, developers, support teams and anyone with several devices"
+ ],
+ "flow": [
+  "You copy",
+  "Copyleaf saves it",
+  "Encrypted on the device",
+  "Synced over your Wi-Fi",
+  "Paste anywhere"
+ ],
+ "facts": [
+  ["0", "cloud needed"],
+  ["2", "platforms"],
+  ["0", "accounts needed"],
+  ["MIT", "license"]
+ ],
+ "stack": [
+  "Flutter",
+  "Dart",
+  "C++",
+  "Kotlin",
+  "SQLite",
+  "XChaCha20-Poly1305"
+ ],
+ "install": [
+  "Download the Windows zip or the Android APK from GitHub Releases.",
+  "On Windows, extract the whole zip and run copyleaf.exe.",
+  "On Android 7 or later, open the APK and allow the install if Android asks.",
+  "If Windows SmartScreen shows a warning, choose More info, then Run anyway, only if you trust the download."
+ ],
+ "limits": "On a phone you tap Save, because Android doesn't let apps read the clipboard in the background. Settings has two new choices that save screenshots and copies for you. They are off at first and, like automatic updates on Android, not yet tested on a real phone. Screen recordings have no sound. Translation is in the Windows app only, and a computer's translation can be wrong, so check what matters. The text extractor comes with Bangla and English, and you can add other languages in Settings. Version 0.1.0 can't update itself, so install the newest version by hand once. Cloud sync was tested with a temporary WebDAV server, not yet with Koofr or Nextcloud. The Windows build is not code-signed yet."
+}

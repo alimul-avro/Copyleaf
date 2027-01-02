@@ -1,4 +1,6 @@
 {
+  "name": "Copyleaf",
+  "category": "app",
   "description": "A clipboard manager for Windows and Android that keeps what you copy, with a paste menu, screen capture, live translation on Windows and real-time sync over your own Wi-Fi.",
   "tagline": "Everything you copy, ready to paste again.",
   "tags": [
