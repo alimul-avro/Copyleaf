@@ -1,0 +1,31 @@
+{
+ "tag": "v0.4.0",
+ "day": "2027-01-02T10:09:23Z",
+ "notes": [
+  "Files: browse, copy, move, rename, delete and search on this device and your connected ones. On Windows, drag files to and from Explorer.",
+  "Share this PC or phone: off until you turn it on. Share all drives or only what you choose. Connected devices can look and copy until you allow more.",
+  "Storage tree: see what fills a drive, with the largest first. Find duplicates, and put deleted files back from the bin.",
+  "Folders in step: keep a folder the same on two devices.",
+  "Device names: clips stand in groups under each device, and you can rename any of them.",
+  "Captures: see all screenshots and recordings in one place, and cut the start and end off a recording.",
+  "Clean up: delete cache, screenshots and recordings at once, or only what you select.",
+  "Your way: change every shortcut, turn off any large feature, and choose presets for speed and battery."
+ ],
+ "files": [
+  {
+   "name": "Copyleaf-0.4.0-Android.apk",
+   "url": "https://github.com/alimul-avro/Copyleaf/releases/download/v0.4.0/Copyleaf-0.4.0-Android.apk",
+   "size": 75362374
+  },
+  {
+   "name": "Copyleaf-0.4.0-Windows.zip",
+   "url": "https://github.com/alimul-avro/Copyleaf/releases/download/v0.4.0/Copyleaf-0.4.0-Windows.zip",
+   "size": 19815260
+  },
+  {
+   "name": "SHA256.txt",
+   "url": "https://github.com/alimul-avro/Copyleaf/releases/download/v0.4.0/SHA256.txt",
+   "size": 285
+  }
+ ]
+}
