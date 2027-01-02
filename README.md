@@ -7,6 +7,148 @@
 
 You copy a second thing and the first one is gone. Copyleaf keeps a history of what you copy, finds any clip as you type, and keeps your PCs and phones in step over your own Wi-Fi, encrypted and without a cloud. It can also open, copy and tidy up the files on all of them. It needs no account, shows no ads and collects no statistics.
 
+<!-- tour:start (made from the release notes and the tour on alimul-avro.github.io, so edit it there) -->
+## What's new in v0.4.0
+
+- **Files:** browse, copy, move, rename, delete and search on this device and your connected ones. On Windows, drag files to and from Explorer.
+- **Share this PC or phone:** off until you turn it on. Share all drives or only what you choose. Connected devices can look and copy until you allow more.
+- **Storage tree:** see what fills a drive, with the largest first. Find duplicates, and put deleted files back from the bin.
+- **Folders in step:** keep a folder the same on two devices.
+- **Device names:** clips stand in groups under each device, and you can rename any of them.
+- **Captures:** see all screenshots and recordings in one place, and cut the start and end off a recording.
+- **Clean up:** delete cache, screenshots and recordings at once, or only what you select.
+- **Your way:** change every shortcut, turn off any large feature, and choose presets for speed and battery.
+
+[Full release notes](https://github.com/alimul-avro/Copyleaf/releases/tag/v0.4.0)
+
+## Guided tour
+
+Everything you copy, ready to paste again. **[Take the interactive tour](https://alimul-avro.github.io/projects/copyleaf/)**
+
+*Pictures: app screens with sample clips.*
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-1-s.webp" width="100%" alt="Copyleaf: Everything you copied" /></a>
+<p><strong>Everything you copied.</strong> Text, formatted text, pictures and files, newest first, with the device each one came from. Pin what you need often.</p>
+</td>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-2-s.webp" width="100%" alt="Copyleaf: The paste menu" /></a>
+<p><strong>The paste menu.</strong> Press Ctrl + Shift + V over the app you&#x27;re using, then type to search or press a number to paste.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-3-s.webp" width="100%" alt="Copyleaf: Find any clip" /></a>
+<p><strong>Find any clip.</strong> Search everything as you type, or only what came from a PC or a phone.</p>
+</td>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-4-s.webp" width="100%" alt="Copyleaf: Folders and lists" /></a>
+<p><strong>Folders and lists.</strong> Keep saved replies in folders, and put clips in a list to paste them one after another. A folder can have a password.</p>
+</td>
+</tr>
+</table>
+
+<details>
+<summary><b>See the other 18 steps</b></summary>
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-5-s.webp" width="100%" alt="Copyleaf: Change text in one step" /></a>
+<p><strong>Change text in one step.</strong> Switch the case, clean up, sort lines, convert, add up numbers, read aloud and more.</p>
+</td>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-6-s.webp" width="100%" alt="Copyleaf: One menu to capture" /></a>
+<p><strong>One menu to capture.</strong> Screenshots, video, text and translation from the screen, each with a shortcut you can change.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-7-s.webp" width="100%" alt="Copyleaf: Screenshots" /></a>
+<p><strong>Screenshots.</strong> Mark an area, press Alt + S for the active window, or take the full screen. Copy it, save it, or draw on it.</p>
+</td>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-8-s.webp" width="100%" alt="Copyleaf: Screen recorder" /></a>
+<p><strong>Screen recorder.</strong> Record an area, a window or the full screen to a video. Pause and stop from a small bar that isn&#x27;t in the video.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-9-s.webp" width="100%" alt="Copyleaf: Copy text you can&#x27;t select" /></a>
+<p><strong>Copy text you can&#x27;t select.</strong> Press Alt + Shift + T and drag over text in a picture, a video or a window. It works offline, without limits.</p>
+</td>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-21-s.webp" width="100%" alt="Copyleaf: Translate what is on your screen" /></a>
+<p><strong>Translate what is on your screen.</strong> Press Alt + Shift + L and drag over text in a video, a game or a picture. The translation appears in its place and follows when the text changes.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-22-s.webp" width="100%" alt="Copyleaf: Translate from anywhere" /></a>
+<p><strong>Translate from anywhere.</strong> Select text in any app and press Alt + Shift + D. With nothing selected, it translates what you copied last, also a screenshot.</p>
+</td>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-10-s.webp" width="100%" alt="Copyleaf: Mark up a picture" /></a>
+<p><strong>Mark up a picture.</strong> Crop, draw, add arrows, boxes and text, or hide a part.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-11-s.webp" width="100%" alt="Copyleaf: Save any clip as a file" /></a>
+<p><strong>Save any clip as a file.</strong> A picture becomes PNG or JPG, text becomes TXT or HTML, and recordings go where you want them.</p>
+</td>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-12-s.webp" width="100%" alt="Copyleaf: In step over your Wi-Fi" /></a>
+<p><strong>In step over your Wi-Fi.</strong> Copy on one device and paste on another, encrypted and without a cloud. Any number of PCs and phones stay connected.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-13-s.webp" width="100%" alt="Copyleaf: Connect once" /></a>
+<p><strong>Connect once.</strong> Devices find each other. Allow it if both show the same number, or scan a QR code.</p>
+</td>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-14-s.webp" width="100%" alt="Copyleaf: On your phone too" /></a>
+<p><strong>On your phone too.</strong> Tap Save to keep what you copied, or share text and pictures to Copyleaf from another app.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-15-s.webp" width="100%" alt="Copyleaf: More on the phone" /></a>
+<p><strong>More on the phone.</strong> See a nearby PC, take the text out of a picture, and choose what Copyleaf saves for you.</p>
+</td>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-16-s.webp" width="100%" alt="Copyleaf: Set it up once" /></a>
+<p><strong>Set it up once.</strong> Choose your shortcuts, folders and what happens to a screenshot. Every setting has a tip in plain words.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-17-s.webp" width="100%" alt="Copyleaf: See what was copied" /></a>
+<p><strong>See what was copied.</strong> A small bubble shows each copy and goes away by itself. You can turn it off.</p>
+</td>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-18-s.webp" width="100%" alt="Copyleaf: A sound when it saves" /></a>
+<p><strong>A sound when it saves.</strong> Pick one of five short sounds, use your own file, or turn it off.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-19-s.webp" width="100%" alt="Copyleaf: Always up to date" /></a>
+<p><strong>Always up to date.</strong> New versions install by themselves, and only when they are signed by this project.</p>
+</td>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://alimul-avro.github.io/home/img/tour/copyleaf-20-s.webp" width="100%" alt="Copyleaf: Light and dark" /></a>
+<p><strong>Light and dark.</strong> Copyleaf follows your system, or stays the way you like it.</p>
+</td>
+</tr>
+</table>
+
+</details>
+<!-- tour:end -->
+
 ## Who it's for
 
 - **Writers and students:** keep quotes, notes and sources, put them in a list, and paste them in order.
