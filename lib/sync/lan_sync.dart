@@ -113,6 +113,13 @@ class LanSync {
     return by.values.toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   }
 
+  /// Every connection that may be in use, with the best one for each device last. Both sides may
+  /// know a pair by a different introduction.
+  List<LanDevice> get pairs {
+    final best = devices.toSet();
+    return [..._devices.values.where((d) => !best.contains(d)), ...best].where((d) => !d.off && !d.rejected).toList();
+  }
+
   bool get listening => _server != null;
 
   /// Other devices can find this PC and ask to join it.

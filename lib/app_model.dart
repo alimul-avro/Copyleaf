@@ -8,12 +8,15 @@ import 'package:material_ui/material_ui.dart' hide Clip, View;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'core/features.dart';
 import 'core/html_tools.dart';
 import 'core/save_files.dart';
 import 'core/store.dart';
 import 'core/updates.dart';
 import 'core/version.dart';
 import 'core/vault_crypto.dart';
+import 'files/engine.dart' show Job, JobState;
+import 'files/hub.dart';
 import 'lang/engine.dart';
 import 'lang/languages.dart';
 import 'lang/live.dart';
@@ -26,6 +29,7 @@ import 'sync/onedrive.dart';
 import 'sync/remote.dart';
 import 'sync/sync_engine.dart';
 import 'sync/webdav.dart';
+import 'ui/workspace.dart';
 
 enum PasteAs { normal, plain, file, title }
 
@@ -134,10 +138,12 @@ class AppModel extends ChangeNotifier {
     Native.onLive = live.pressed;
     Native.onUpdateFailed = _updateFailed;
     await Native.setPaused(paused);
-    busyHotkeys = await Native.setHotkeys(hotkeys);
+    await _applyHotkeys();
     await Native.ready();
     await _readAuto();
     try {
+      lan.clips = on(Feature.clips);
+      await lan.setOn(on(Feature.connect));
       await lan.open(await store.secret('lan'));
       if (findable) await lan.setFindable(true);
       _lanChanged();
@@ -146,6 +152,7 @@ class AppModel extends ChangeNotifier {
     }
     await _openSync();
     _own = await Native.folders();
+    files.changed();
     _startUpdates();
     // Started with Windows, without a window.
     if (await Native.hidden().catchError((Object _) => false)) onHide();
@@ -164,6 +171,7 @@ class AppModel extends ChangeNotifier {
     asks.close();
     _remote?.close();
     lan.close();
+    unawaited(files.close());
     live.stop();
     unawaited(_translator?.then((t) => t.close()));
     store.close();
@@ -172,6 +180,76 @@ class AppModel extends ChangeNotifier {
 
   void say(String s) {
     if (!messages.isClosed) messages.add(s);
+  }
+
+  // Features
+
+  /// What is open in tabs.
+  final work = Workspace();
+
+  /// The file manager of all devices.
+  late final FilesHub files = FilesHub(this);
+
+  Set<String> get _off => {...?(_settings['off'] as List?)?.cast<String>()};
+
+  /// Whether the person left it on, and everything that it needs is on.
+  bool on(Feature f) => f.here && chosen(f) && f.needs.every(on);
+
+  /// The switch itself.
+  bool chosen(Feature f) => !_off.contains(f.name);
+
+  Future<void> turn(Feature f, bool on) async {
+    final off = _off;
+    on ? off.remove(f.name) : off.add(f.name);
+    _settings['off'] = off.toList();
+    _save();
+    await _applyFeatures();
+  }
+
+  Future<void> _applyFeatures() async {
+    lan.clips = on(Feature.clips);
+    await lan.setOn(on(Feature.connect)).catchError((Object _) => say("Copyleaf can't use the network here."));
+    if (!on(Feature.translation)) {
+      if (live.on) await live.stop();
+      final t = _translator;
+      _translator = null; // Gives back its memory.
+      unawaited(t?.then((t) => t.close()));
+    }
+    if (!on(Feature.recording) && recording) await Native.stopRecording();
+    files.changed();
+    await _applyHotkeys();
+    notifyListeners();
+  }
+
+  /// Only the shortcuts of features that are on. The others stay free for other programs.
+  List<Hotkey> get activeHotkeys => [
+        for (final k in hotkeys)
+          if (!Feature.values.any((f) => f.hotkeys.contains(k.id) && !on(f))) k
+      ];
+  Future<void> _applyHotkeys() async => busyHotkeys = await Native.setHotkeys(activeHotkeys);
+
+  /// Called when a copy or a move of files ends.
+  void transferEnded(Job j) {
+    final text = j.state == JobState.done ? '${j.title} ${j.move ? 'moved' : 'copied'} to ${j.folder}' : j.problem;
+    say(text);
+    if (_hidden) _bubble(j.state == JobState.done ? 'Transfer finished' : "A transfer didn't finish", text);
+  }
+
+  /// Whether files, captures and editors open in tabs, or take the place of the page.
+  bool get tabs => _settings['tabs'] as bool? ?? !Native.isPhone;
+  set tabs(bool v) {
+    _settings['tabs'] = v;
+    _save();
+  }
+
+  Directory get folder => _dir;
+  Map<String, String> get ownFolders => _own;
+
+  /// A setting of another part of the app.
+  Object? setting(String name) => _settings[name];
+  void set(String name, Object? v) {
+    _settings[name] = v;
+    _save();
   }
 
   // Settings
@@ -325,7 +403,7 @@ class AppModel extends ChangeNotifier {
 
   Future<void> setHotkey(Hotkey k) async {
     (_settings['hotkeys'] ??= <String, dynamic>{})['${k.id}'] = [k.mods, k.key, k.enabled];
-    busyHotkeys = await Native.setHotkeys(hotkeys);
+    await _applyHotkeys();
     _save();
   }
 
@@ -581,7 +659,7 @@ class AppModel extends ChangeNotifier {
   /// Translates the selection of any program, or the latest clip when there is none.
   Future<void> translateAnything() async {
     if (surface == Surface.translate) return closePopup();
-    if (surface != Surface.main) return;
+    if (surface != Surface.main || !on(Feature.translation)) return;
     Formats f = {};
     if (await Native.copySelection()) {
       for (var i = 0; i < 4 && f.isEmpty; i++) {
@@ -651,7 +729,7 @@ class AppModel extends ChangeNotifier {
 
   /// With [fromApp], this window was in front only to choose this, so it steps aside.
   Future<void> takeScreenshot(CaptureArea what, {bool fromApp = false}) async {
-    if (surface != Surface.main) return;
+    if (surface != Surface.main || !on(Feature.screenshots)) return;
     if (what == CaptureArea.area) return _showOverlay(OverlayUse.shot);
     try {
       if (fromApp) await Native.stepAside();
@@ -706,7 +784,7 @@ class AppModel extends ChangeNotifier {
   }
 
   /// Lets the person mark an area, and copies the text in it.
-  Future<void> extractFromScreen() async => surface == Surface.main ? _showOverlay(OverlayUse.text) : null;
+  Future<void> extractFromScreen() async => surface == Surface.main && on(Feature.extract) ? _showOverlay(OverlayUse.text) : null;
 
   Future<void> extractText(Uint8List png) async {
     try {
@@ -812,7 +890,7 @@ class AppModel extends ChangeNotifier {
   /// Lets the person mark an area, and shows its translation there until they close it.
   Future<void> translateScreen({bool fromApp = false}) async {
     if (live.on) return live.stop();
-    if (surface == Surface.main) {
+    if (surface == Surface.main && on(Feature.translation)) {
       // The area is behind this window, so it steps aside after the choice.
       await _showOverlay(OverlayUse.translate, fromApp: fromApp || WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed);
     }
@@ -852,6 +930,7 @@ class AppModel extends ChangeNotifier {
   /// pixels from the top left of the overlay.
   Future<void> record(CaptureArea what, {Rect? area, bool fromApp = false}) async {
     if (recording) return Native.stopRecording();
+    if (!on(Feature.recording)) return;
     if (what == CaptureArea.area && area == null) {
       return surface == Surface.main ? _showOverlay(OverlayUse.record, fromApp: fromApp) : null;
     }
@@ -932,7 +1011,7 @@ class AppModel extends ChangeNotifier {
   List<LanPlace> nearby = [];
   bool _looking = false;
   Future<void> lookAround() async {
-    if (_looking || testNetwork) return;
+    if (!on(Feature.connect) || _looking || testNetwork) return;
     _looking = true;
     try {
       final now = await lan.nearby();
@@ -947,11 +1026,12 @@ class AppModel extends ChangeNotifier {
     }
   }
 
-  Iterable<LanDevice> get _hubs => lan.devices.where((d) => d.isHub && !d.off && !d.rejected);
+  Iterable<LanDevice> get _hubs => !lan.on ? const [] : lan.devices.where((d) => d.isHub && !d.off && !d.rejected);
 
   String? _runningFor = ''; // Not null, so that the first answer always reaches Android.
   void _lanChanged() {
     notifyListeners();
+    files.changed();
     if (!Native.isPhone) return;
     final on = _hubs.where((d) => d.connected).map((d) => d.name).join(', ');
     final text = _hubs.isEmpty

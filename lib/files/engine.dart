@@ -434,7 +434,7 @@ class FileEngine {
       'items': [for (final i in j.items) {'from': i.from, 'to': i.to}], 'policy': j.policy.name, 'check': check, 'lanes': _budget.lanes, 'move': j.move, //
     };
     if (!same) {
-      final t = await from.call('ticket', {'paths': [for (final i in j.items) i.from]}, stop: stop)! as Map;
+      final t = await from.call('ticket', {'paths': [for (final i in j.items) i.from]}, stop: stop) as Map;
       args['ticket'] = {...t, 'host': a.host, 'port': a.port};
     }
     j.direct = true;

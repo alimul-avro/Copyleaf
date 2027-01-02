@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:copyleaf/app_model.dart';
+import 'package:copyleaf/core/features.dart';
 import 'package:copyleaf/core/save_files.dart';
 import 'package:copyleaf/core/store.dart';
 import 'package:copyleaf/core/vault_crypto.dart';
@@ -13,6 +14,8 @@ import 'package:copyleaf/lang/translator.dart';
 import 'package:copyleaf/main.dart';
 import 'package:copyleaf/platform/native.dart';
 import 'package:copyleaf/sync/lan_sync.dart';
+import 'package:copyleaf/ui/files/browser.dart';
+import 'package:copyleaf/ui/files/storage.dart';
 import 'package:copyleaf/ui/popups.dart';
 import 'package:copyleaf/ui/settings.dart';
 import 'package:flutter/rendering.dart';
@@ -194,6 +197,9 @@ void main() {
     final m = await start(t, phone: false);
     expect(m.copySound, CopySound.leaf);
     await t.tap(find.text('Settings'));
+    await settle(t);
+    await t.scrollUntilVisible(find.text('Leaf (default)'), 300, scrollable: find.byType(Scrollable).last);
+    await t.ensureVisible(find.text('Leaf (default)'));
     await settle(t);
     await t.tap(find.text('Leaf (default)'));
     await settle(t);
@@ -511,7 +517,9 @@ void main() {
     await t.tap(find.text('Settings'));
     await settle(t);
     await shoot(t, 'pc-settings-light');
-    final theme = find.byIcon(Icons.info_outline).at(1);
+    final theme = find.byWidgetPredicate((w) => w is Tip && w.about == 'Theme');
+    await t.ensureVisible(theme);
+    await settle(t);
     await t.tap(theme);
     await settle(t);
     expect(find.textContaining('Light or dark colors'), findsOneWidget);
@@ -521,6 +529,8 @@ void main() {
     // Every button and switch on both pages belongs to a row with a tip.
     for (final page in ['settings', 'sync']) {
       if (page == 'sync') {
+        await t.ensureVisible(find.text('Set up').first);
+        await settle(t);
         await t.tap(find.text('Set up').first);
         await settle(t);
       }
@@ -531,6 +541,177 @@ void main() {
       expect(rows.evaluate().length, greaterThan(8));
       expect(tips.evaluate().length, rows.evaluate().length);
     }
+  });
+
+  /// Waits for the engine, which works in real time.
+  Future<void> until(WidgetTester t, bool Function() done) async {
+    for (var i = 0; i < 100 && !done(); i++) {
+      await settle(t);
+    }
+    expect(done(), isTrue);
+  }
+
+  Directory someFiles() {
+    final d = Directory.systemTemp.createTempSync('files');
+    Directory('${d.path}/Holiday/Beach').createSync(recursive: true);
+    Directory('${d.path}/Work').createSync();
+    File('${d.path}/Holiday/Beach/sea.mp4').writeAsBytesSync(Uint8List(3 << 20));
+    File('${d.path}/Holiday/photo.png').writeAsBytesSync(img.encodePng(img.Image(width: 300, height: 200)..clear(img.ColorRgb8(90, 160, 210))));
+    File('${d.path}/Work/report.pdf').writeAsBytesSync(Uint8List(700 << 10));
+    File('${d.path}/notes.txt').writeAsStringSync('Buy milk');
+    return Directory(d.resolveSymbolicLinksSync());
+  }
+
+  testWidgets('Files on a PC: lists, tabs, renaming and the bin', (t) async {
+    final d = someFiles();
+    final m = await start(t, phone: false);
+    await t.tap(find.text('Files'));
+    await until(t, () => find.byType(Browser).evaluate().isNotEmpty);
+    final pane = t.widget<Browser>(find.byType(Browser)).pane;
+    unawaited(pane.go((device: null, path: d.path)));
+    await until(t, () => pane.entries.length == 3 && pane.sizes.values.nonNulls.length == 2);
+    expect(pane.entries.map((e) => e.name), ['Holiday', 'Work', 'notes.txt']);
+    expect(find.text('3.0 MB'), findsOneWidget);
+    await shoot(t, 'pc-files-light');
+    await t.tap(find.text('notes.txt'));
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.f2);
+    await settle(t);
+    await t.enterText(find.byType(TextField).last, 'list.txt');
+    await t.tap(find.text('Rename').last);
+    await until(t, () => File('${d.path}/list.txt').existsSync() && pane.selected.contains('list.txt'));
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await until(t, () => find.text('Buy milk').evaluate().isNotEmpty);
+    expect(m.work.tabs.single.title.value, 'list.txt');
+    await shoot(t, 'pc-tab-light');
+    await t.tap(find.byTooltip('Close this tab'));
+    await settle(t);
+    expect(m.work.tabs, isEmpty);
+    await t.tap(find.text('list.txt'));
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.delete);
+    await settle(t);
+    await t.tap(find.text('Delete').last);
+    await until(t, () => !File('${d.path}/list.txt').existsSync() && pane.entries.length == 2);
+    await t.runAsync(() => m.turn(Feature.files, false));
+    await settle(t);
+    expect(find.text('Files'), findsNothing);
+    expect(m.files.running, isFalse);
+    await t.runAsync(() => d.delete(recursive: true));
+  });
+
+  testWidgets('The storage tree shows the largest first and follows changes', (t) async {
+    final d = someFiles();
+    final m = await start(t, phone: false);
+    m.tabs = false;
+    await t.tap(find.text('Files'));
+    await until(t, () => find.text('Storage').evaluate().isNotEmpty);
+    await t.ensureVisible(find.text('Storage'));
+    await t.tap(find.text('Storage'));
+    await settle(t);
+    final view = t.state<StorageViewState>(find.byType(StorageView));
+    unawaited(view.start((device: null, path: d.path)));
+    await until(t, () => find.text('Holiday').evaluate().isNotEmpty);
+    expect(t.getTopLeft(find.text('Holiday')).dy, lessThan(t.getTopLeft(find.text('Work')).dy));
+    await t.tap(find.byTooltip('Open').first);
+    await until(t, () => find.text('Beach').evaluate().isNotEmpty);
+    await shoot(t, 'pc-storage-light');
+    await t.tap(find.text('Beach'));
+    await t.pump();
+    await t.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await settle(t);
+    await t.tap(find.text('Delete').last);
+    await until(t, () => find.text('Beach').evaluate().isEmpty);
+    // Work is the largest now.
+    await until(t, () => t.getTopLeft(find.text('Holiday')).dy > t.getTopLeft(find.text('Work')).dy);
+    await t.runAsync(() => m.turn(Feature.files, false));
+    await settle(t);
+    await t.runAsync(() => d.delete(recursive: true));
+  });
+
+  testWidgets('Files that another program drops are copied to the folder under the mouse', (t) async {
+    final d = someFiles(), from = Directory.systemTemp.createTempSync('from');
+    File('${from.path}/new.txt').writeAsStringSync('dropped');
+    final m = await start(t, phone: false);
+    await t.tap(find.text('Files'));
+    await until(t, () => find.byType(Browser).evaluate().isNotEmpty);
+    final pane = t.widget<Browser>(find.byType(Browser)).pane;
+    unawaited(pane.go((device: null, path: d.path)));
+    await until(t, () => pane.entries.length == 3);
+    final at = t.getCenter(find.text('Work'));
+    Map<String, Object> event(String kind) => {'kind': kind, 'x': at.dx.round(), 'y': at.dy.round(), 'shift': false, 'paths': kind == 'drop' ? '${from.path}\\new.txt' : ''};
+    unawaited(Native.onDrag!(event('over')));
+    await settle(t);
+    unawaited(Native.onDrag!(event('drop')));
+    await until(t, () => File('${d.path}/Work/new.txt').existsSync());
+    expect(File('${from.path}/new.txt').existsSync(), isTrue);
+    await until(t, () => m.files.jobs.value.every((j) => j.over));
+    await t.runAsync(() => m.turn(Feature.files, false));
+    await settle(t);
+    await t.runAsync(() => d.delete(recursive: true));
+    await t.runAsync(() => from.delete(recursive: true));
+  }, skip: !Platform.isWindows);
+
+  testWidgets('Files on a phone', (t) async {
+    final m = await start(t, phone: true);
+    await t.tap(find.text('Files'));
+    await settle(t);
+    await shoot(t, 'phone-files-light');
+    expect(find.text('Transfers'), findsOneWidget);
+    await t.tap(find.text('Settings'));
+    await settle(t);
+    await shoot(t, 'phone-settings-light');
+    await t.runAsync(() => m.turn(Feature.files, false));
+    await settle(t);
+    expect(find.text('Files'), findsNothing);
+  });
+
+  testWidgets('Clean up asks before it deletes what the person made', (t) async {
+    final m = await start(t, phone: false), shots = Directory.systemTemp.createTempSync('shots');
+    m
+      ..set('shotFolder', shots.path)
+      ..set('recordingFolder', shots.path);
+    final own = File('${shots.path}/Screenshot 2026-12-31 10.05.09.png')..writeAsBytesSync(img.encodePng(img.Image(width: 20, height: 20)));
+    final other = File('${shots.path}/Screenshot of my cat.png')..writeAsStringSync('x');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (_) async => shots.path);
+    await t.tap(find.text('Settings'));
+    await settle(t);
+    await shoot(t, 'pc-features-light');
+    await t.scrollUntilVisible(find.text('Clean up'), 300, scrollable: find.byType(Scrollable).last);
+    await t.ensureVisible(find.text('Clean up'));
+    await settle(t);
+    await t.tap(find.descendant(of: find.ancestor(of: find.text('Clean up'), matching: find.byWidgetPredicate((w) => '${w.runtimeType}' == '_Row')), matching: find.text('Open')));
+    await until(t, () => find.textContaining('Delete everything').evaluate().isNotEmpty);
+    await shoot(t, 'pc-cleanup-light');
+    await t.tap(find.textContaining('Delete everything'));
+    await settle(t);
+    expect(own.existsSync(), isTrue);
+    await t.tap(find.text('Delete').last);
+    await until(t, () => !own.existsSync());
+    expect(other.existsSync(), isTrue);
+    await t.runAsync(() => m.turn(Feature.files, false));
+    await settle(t);
+    await t.runAsync(() => shots.delete(recursive: true));
+  });
+
+  testWidgets('What is off has no shortcut and no button', (t) async {
+    final m = await start(t, phone: false);
+    expect(m.activeHotkeys.length, m.hotkeys.length);
+    await t.runAsync(() async {
+      for (final f in [Feature.screenshots, Feature.recording, Feature.translation, Feature.extract]) {
+        await m.turn(f, false);
+      }
+    });
+    await settle(t);
+    expect(m.activeHotkeys.map((k) => k.id), [Hotkey.pasteMenu, Hotkey.actions, Hotkey.edit]);
+    await t.tap(find.text('Capture'));
+    await settle(t);
+    expect(find.text('Record video'), findsNothing);
+    expect(find.text('See all captures'), findsOneWidget);
+    await t.runAsync(() => m.turn(Feature.connect, false));
+    expect(m.on(Feature.sharing), isFalse);
+    expect(m.chosen(Feature.sharing), isTrue);
   });
 
   testWidgets('The capture menu has every choice', (t) async {

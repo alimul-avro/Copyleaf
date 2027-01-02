@@ -5,13 +5,17 @@ import 'package:material_ui/material_ui.dart' hide Clip, View;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app_model.dart';
+import '../core/features.dart';
 import '../core/store.dart';
 import '../core/updates.dart';
 import '../core/version.dart';
+import '../files/budget.dart';
 import '../lang/translator.dart';
 import '../platform/native.dart';
 import '../sync/lan_sync.dart';
 import '../sync/oauth.dart';
+import 'captures.dart';
+import 'cleanup.dart';
 import 'common.dart';
 import 'pairing.dart';
 import 'theme.dart';
@@ -105,6 +109,29 @@ class Tip extends StatelessWidget {
 
 /// What each setting does, in plain words. By the title of its row.
 const settingTips = {
+  'Speed and battery': 'Choose how hard Copyleaf may work. Auto fits itself: it does more on a strong PC, and waits when the battery is low or the device is busy. It never turns a feature on or off.',
+  'Files at once': 'How many files travel at the same time. More is faster on a good network, and keeps the device busier.',
+  'Folder sizes by themselves': 'Adds up each folder that you look at. Off: open the menu of a folder and choose Calculate the size.',
+  'Previews by themselves': 'Shows small pictures in lists of files. Off: you see only a sign for each kind of file.',
+  'Refresh the search list': 'How often Copyleaf reads the names in your shared folders again. Searches stay correct, because it checks what it finds.',
+  'Look for changes in synced folders': 'How often folders in step are compared. Only by hand uses nothing until you choose Sync now.',
+  'Open things in': 'Tabs keep several folders, pictures and tools open side by side, as in a browser. One page shows one thing at a time, and Back returns.',
+  'Check every copy': 'Reads each copied file again and compares it with the original, so that nothing is damaged on the way. Off is a little faster.',
+  'Keep deleted files': 'Files that you delete in Copyleaf wait in a bin for this long, in case you want them back. Then they are deleted for good.',
+  'Clean up': 'Shows what takes space: cache, screenshots, recordings and the bin. Delete all of it or only what you choose.',
+  'Saved screenshots and recordings': 'All your screenshots and screen recordings in one place. Look, edit, cut, or delete some or all of them.',
+  'Connect my devices': 'Lets Copyleaf find and talk to your phone and PCs on your own network. Off: it uses no network at all, except for updates and free storage that you set up.',
+  'Share clips between devices': 'Copy on one device, paste on another. Off: your devices stay connected for files, but clips stay where they are.',
+  'File manager': 'A place to browse, copy, move, rename, delete and search files, on this device and on your others. Off: nothing about files runs.',
+  'Share my folders': 'Lets devices that you allow open folders that you chose. Off: nobody can open any file here, whatever you shared before.',
+  'Keep folders in step': 'Keeps the same files in a folder here and a folder on another device. Off: nothing is compared or copied by itself.',
+  'Fast search': 'Remembers the names in your shared folders, so that searches answer at once. Off: a search looks through the folder each time, which is slower but uses nothing in between.',
+  'Folder sizes': 'Shows how large each folder is. Off: folders show no size until you ask for one.',
+  'Picture previews': 'Shows what is in a picture or video before you open it. Off: lists are lighter and use less memory.',
+  'Screenshots': 'Takes pictures of the screen with a shortcut. Off: its shortcuts are free for other programs.',
+  'Screen recording': 'Records the screen as a video. Off: its shortcuts are free for other programs.',
+  'Text from pictures': 'Reads words in a picture or on the screen, so that you can copy them. It happens on this device.',
+  'Translation': 'Translates on this PC, without sending your text anywhere. Off: its memory is free, and its shortcuts work in other programs.',
   'Sync is on': 'Sync keeps the same clips on your PCs and phones. Copy on one, paste on the other.',
   'Sync is off': 'Sync keeps the same clips on your PCs and phones. Copy on one, paste on the other. Choose Set up to connect them.',
   'Theme': 'Light or dark colors. "Same as the device" follows what you chose for Windows or Android.',
@@ -181,6 +208,20 @@ class _SettingsPageState extends State<SettingsPage> {
         onChanged: (v) => v == null ? null : set(v),
       );
 
+  List<Widget> _custom(AppModel m) {
+    final b = m.files.custom;
+    return [
+      _Row('Files at once', null, _choice(b.lanes, {for (final n in {1, 2, 3, 4, 6, 8, b.lanes}.toList()..sort()) n: '$n'}, (v) => m.files.change({'lanes': v}))),
+      _Row('Folder sizes by themselves', null, Switch(value: b.sizes, onChanged: (v) => m.files.change({'sizes': v}))),
+      _Row('Previews by themselves', null, Switch(value: b.thumbs, onChanged: (v) => m.files.change({'thumbs': v}))),
+      _Row('Refresh the search list', null,
+          _choice(b.index ? b.indexHours : 0, {0: 'Never', for (final n in {1, 6, 24, 48, b.indexHours}.toList()..sort()) n: n == 1 ? 'Every hour' : 'Every $n hours'},
+              (v) => m.files.change({'index': v > 0, if (v > 0) 'indexHours': v}))),
+      _Row('Look for changes in synced folders', null,
+          _choice(b.syncMinutes, {for (final n in {0, 5, 15, 60, b.syncMinutes}.toList()..sort()) n: n == 0 ? 'Only by hand' : 'Every $n minutes'}, (v) => m.files.change({'syncMinutes': v}))),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final m = AppScope.of(context), c = Leaf.of(context);
@@ -200,7 +241,32 @@ class _SettingsPageState extends State<SettingsPage> {
                       child: Text(m.anySync ? 'Manage' : 'Set up')),
                   icon: Icons.cloud_outlined),
             ]),
+            _Section('Features', [
+              for (final f in Feature.values)
+                if (f.here)
+                  _Row(
+                      f.label,
+                      m.chosen(f) && !m.on(f) ? 'Needs "${f.needs.firstWhere((n) => !m.on(n)).label}".' : f.note,
+                      Switch(value: m.on(f), onChanged: f.needs.every(m.on) ? (v) => m.turn(f, v) : null),
+                      icon: f.icon),
+            ]),
+            _Section('Speed and storage', [
+              _Row(
+                  'Speed and battery',
+                  m.files.budget.why.isEmpty || !m.files.running ? m.files.preset.note : 'Background work waits now, because ${m.files.budget.why}.',
+                  _choice(m.files.preset, {for (final x in Preset.values) x: x.label}, (v) => m.files.preset = v)),
+              if (m.files.preset == Preset.custom) ..._custom(m),
+              _Row('Clean up', 'Cache, screenshots, recordings and the bin.', OutlinedButton(onPressed: () => openCleanUp(context), child: const Text('Open'))),
+              _Row('Saved screenshots and recordings', 'Look, edit and delete.', OutlinedButton(onPressed: () => openCaptures(context), child: const Text('Open'))),
+            ]),
+            if (m.on(Feature.files))
+              _Section('Files', [
+                _Row('Check every copy', 'Compares each copy with the original.', Switch(value: m.files.check, onChanged: (v) => m.files.check = v)),
+                _Row('Keep deleted files', 'In the bin, before they are deleted for good.',
+                    _choice(m.files.binDays, {for (final n in {7, 30, 90, m.files.binDays}.toList()..sort()) n: '$n days'}, (v) => m.files.binDays = v)),
+              ]),
             _Section('Look', [
+              _Row('Open things in', null, _choice(m.tabs, const {true: 'Tabs', false: 'One page'}, (v) => m.tabs = v)),
               _Row('Theme', null,
                   _choice(m.themeMode, const {ThemeMode.system: 'Same as the device', ThemeMode.light: 'Light', ThemeMode.dark: 'Dark'},
                       (v) => m.themeMode = v)),
@@ -255,19 +321,19 @@ class _SettingsPageState extends State<SettingsPage> {
                       },
                       child: const Text('Clear'))),
             ]),
-            if (!Native.isPhone)
+            if (m.on(Feature.screenshots) || m.on(Feature.recording))
               _Section('Screenshots and recordings', [
-                _Row('After a screenshot', 'Applies to all three kinds.',
+                if (m.on(Feature.screenshots)) _Row('After a screenshot', 'Applies to all three kinds.',
                     _choice(m.afterShot, {for (final a in AfterShot.values) a: a.label}, (v) => m.afterShot = v)),
-                _Row('Folder for screenshots', m.shotFolder,
+                if (m.on(Feature.screenshots)) _Row('Folder for screenshots', m.shotFolder,
                     OutlinedButton(onPressed: () => attempt(context, m.chooseShotFolder), child: const Text('Change'))),
-                _Row('Folder for recordings', m.recordingFolder,
+                if (m.on(Feature.recording)) _Row('Folder for recordings', m.recordingFolder,
                     OutlinedButton(onPressed: () => attempt(context, m.chooseRecordingFolder), child: const Text('Change'))),
               ]),
-            if (!Native.isPhone) const _LanguageSection(),
+            if (!Native.isPhone && (m.on(Feature.translation) || m.on(Feature.extract))) const _LanguageSection(),
             if (!Native.isPhone)
               _Section('Shortcuts', [
-                for (final k in m.hotkeys)
+                for (final k in m.activeHotkeys)
                   _Row(
                       k.name,
                       !m.busyHotkeys.contains(k.id)
@@ -606,7 +672,11 @@ class SyncPage extends StatelessWidget {
                 ),
                 if (m.syncOn) IconButton(tooltip: 'Sync now', onPressed: m.syncing ? null : m.syncNow, icon: const Icon(Icons.sync)),
               ]),
-              _Section('Real time, on the same network', [
+              if (!m.on(Feature.connect))
+                _Section('Real time, on the same network', [
+                  _Row('Connect my devices', 'This is off now.', Switch(value: false, onChanged: (v) => m.turn(Feature.connect, v)), icon: Icons.devices_outlined),
+                ])
+              else _Section('Real time, on the same network', [
                 for (final d in m.lan.devices)
                   _Row(
                       d.name,

@@ -74,6 +74,7 @@ class Bridge private constructor(private val context: Context) {
                 result.error("native", e.message, null)
             }
         }
+        Files.serve(engine.dartExecutor.binaryMessenger)
         engine.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
     }
 
@@ -296,7 +297,7 @@ class Bridge private constructor(private val context: Context) {
                 result.success(null)
             }
             "deviceName" -> result.success(Build.MODEL)
-            else -> result.notImplemented()
+            else -> if (!Files.handle(context, ::window, call, result)) result.notImplemented()
         }
     }
 

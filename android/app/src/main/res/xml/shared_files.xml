@@ -1,1 +1,6 @@
-<paths><cache-path name="shared" path="shared/"/></paths>
+<paths>
+    <cache-path name="shared" path="shared/"/>
+    <!-- Files that the person opens in another app, one at a time. -->
+    <cache-path name="open" path="copyleaf-open/"/>
+    <root-path name="storage" path="storage/"/>
+</paths>

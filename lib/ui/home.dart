@@ -4,19 +4,23 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Clip, View;
 
 import '../app_model.dart';
+import '../core/features.dart';
 import '../core/store.dart';
 import '../platform/native.dart';
 import '../sync/lan_sync.dart';
 import 'actions.dart';
+import 'captures.dart';
 import 'common.dart';
 import 'editors.dart';
+import 'files/files_page.dart';
 import 'folders.dart';
 import 'pairing.dart';
 import 'settings.dart';
 import 'theme.dart';
 import 'timeline.dart';
+import 'workspace.dart';
 
-enum _Place { clips, pinned, folders, lists, settings }
+enum _Place { clips, pinned, folders, lists, files, settings }
 
 class Home extends StatefulWidget {
   const Home({super.key});
@@ -25,7 +29,11 @@ class Home extends StatefulWidget {
 }
 
 class _HomeState extends State<Home> {
-  _Place _place = _Place.clips;
+  _Place _now = _Place.clips;
+  late final _files = FilesMemory(AppScope.read(context).files);
+
+  /// Turning the files off while they are open leads back to the clips.
+  _Place get _place => _now == _Place.files && !AppScope.read(context).on(Feature.files) ? _Place.clips : _now;
   String? _selected;
   final _folder = <_Place, String>{};
   final _search = FocusNode();
@@ -35,6 +43,7 @@ class _HomeState extends State<Home> {
   @override
   void initState() {
     super.initState();
+    _files; // Made now, because it may not look for the model when it is disposed.
     _edits = AppScope.read(context).editRequests.stream.listen((c) {
       if (mounted) openEditor(context, AppScope.read(context), c);
     });
@@ -52,17 +61,17 @@ class _HomeState extends State<Home> {
     _edits.cancel();
     _asks.cancel();
     _search.dispose();
+    _files.dispose();
     super.dispose();
   }
 
   void _go(_Place p) => setState(() {
-        _place = p;
+        _now = p;
         _selected = null;
       });
 
   @override
-  Widget build(BuildContext context) =>
-      MediaQuery.sizeOf(context).width < 720 ? _phone(context) : _desktop(context);
+  Widget build(BuildContext context) => WorkspaceView(child: MediaQuery.sizeOf(context).width < 720 ? _phone(context) : _desktop(context));
 
   Widget _empty(View v, AppModel m) => switch (v) {
         PinnedView() => const Empty('Nothing pinned', 'Pin a clip to keep it here and safe from the history limit.'),
@@ -73,7 +82,7 @@ class _HomeState extends State<Home> {
       };
 
   Future<void> _write([String? folder]) =>
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TextEditor(folder: folder)));
+      openPage(context, id: UniqueKey(), title: 'New clip', icon: Icons.notes, page: (_) => TextEditor(folder: folder));
 
   // Windows
 
@@ -85,7 +94,7 @@ class _HomeState extends State<Home> {
     final View? view = switch (_place) {
       _Place.clips => const HistoryView(),
       _Place.pinned => const PinnedView(),
-      _Place.settings => null,
+      _Place.settings || _Place.files => null,
       _ => folder == null ? null : FolderView(folder.id),
     };
     final clips = view == null ? const <Clip>[] : m.store.list(view);
@@ -114,6 +123,7 @@ class _HomeState extends State<Home> {
                         _rail(c, 'Pinned', Icons.push_pin_outlined, _place == _Place.pinned, () => _go(_Place.pinned)),
                         _rail(c, 'Folders', Icons.folder_outlined, _place == _Place.folders, () => _go(_Place.folders)),
                         _rail(c, 'Lists', Icons.format_list_bulleted, lists, () => _go(_Place.lists)),
+                        if (m.on(Feature.files)) _rail(c, 'Files', Icons.folder_copy_outlined, _place == _Place.files, () => _go(_Place.files)),
                         _captureMenu(c, m),
                         _rail(c, 'New', Icons.add, false, () => _write(folder?.id)),
                       ]),
@@ -125,6 +135,8 @@ class _HomeState extends State<Home> {
             ),
             if (_place == _Place.settings)
               const Expanded(child: SettingsPage())
+            else if (_place == _Place.files)
+              Expanded(child: FilesPage(_files))
             else ...[
               if (foldered)
                 Container(
@@ -147,7 +159,7 @@ class _HomeState extends State<Home> {
                       child: Row(children: [
                         Expanded(
                             child: Text(
-                                'Another program uses ${m.hotkeys.where((k) => m.busyHotkeys.contains(k.id)).map((k) => k.label).join(', ')}.')),
+                                'Another program uses ${m.activeHotkeys.where((k) => m.busyHotkeys.contains(k.id)).map((k) => k.label).join(', ')}.')),
                         TextButton(onPressed: () => _go(_Place.settings), child: const Text('Change shortcuts')),
                       ]),
                     ),
@@ -212,20 +224,27 @@ class _HomeState extends State<Home> {
         child: Text(s, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.muted)));
     void shoot(CaptureArea a) => m.takeScreenshot(a, fromApp: true);
     void record(CaptureArea a) => m.record(a, fromApp: true);
+    final shots = m.on(Feature.screenshots), records = m.on(Feature.recording);
     return MenuAnchor(
       alignmentOffset: const Offset(78, -58),
       menuChildren: [
-        title('Screenshot'),
-        item('Area', Icons.crop_free, Hotkey.screenshot, () => shoot(CaptureArea.area)),
+        if (shots) ...[
+          title('Screenshot'),
+          item('Area', Icons.crop_free, Hotkey.screenshot, () => shoot(CaptureArea.area)),
         item('Active window', Icons.web_asset, Hotkey.window, () => shoot(CaptureArea.window)),
         item('Full screen', Icons.desktop_windows_outlined, Hotkey.screen, () => shoot(CaptureArea.screen)),
-        item('Extract text', Icons.document_scanner_outlined, Hotkey.extract, m.extractFromScreen),
-        item(m.live.on ? 'Stop translating' : 'Translate the screen', Icons.translate, Hotkey.translate, () => m.translateScreen(fromApp: true)),
-        const Divider(height: 12),
-        title('Record video'),
+        ],
+        if (m.on(Feature.extract)) item('Extract text', Icons.document_scanner_outlined, Hotkey.extract, m.extractFromScreen),
+        if (m.on(Feature.translation)) item(m.live.on ? 'Stop translating' : 'Translate the screen', Icons.translate, Hotkey.translate, () => m.translateScreen(fromApp: true)),
+        if (records) ...[
+          const Divider(height: 12),
+          title('Record video'),
         item('Area', Icons.crop_free, Hotkey.recordArea, () => record(CaptureArea.area)),
         item('Active window', Icons.web_asset, Hotkey.recordWindow, () => record(CaptureArea.window)),
         item('Full screen', Icons.desktop_windows_outlined, Hotkey.recordScreen, () => record(CaptureArea.screen)),
+        ],
+        const Divider(height: 12),
+        MenuItemButton(onPressed: () => openCaptures(context), leadingIcon: const Icon(Icons.photo_library_outlined, size: 20), child: const Text('See all captures')),
       ],
       builder: (_, menu, _) =>
           _rail(c, 'Capture', Icons.crop_free, menu.isOpen, () => menu.isOpen ? menu.close() : menu.open()),
@@ -282,6 +301,7 @@ class _HomeState extends State<Home> {
           ])),
       _Place.pinned => pane(const PinnedView()),
       _Place.settings => const SettingsPage(),
+      _Place.files => FilesPage(_files),
       _ => Column(children: [
           for (final lists in [false, true])
             Expanded(
@@ -302,8 +322,9 @@ class _HomeState extends State<Home> {
             ),
         ]),
     };
+    final places = [_Place.clips, _Place.pinned, _Place.folders, if (m.on(Feature.files)) _Place.files, _Place.settings];
     return Scaffold(
-      appBar: _place == _Place.settings
+      appBar: _place == _Place.settings || _place == _Place.files
           ? null
           : AppBar(
               titleSpacing: 16,
@@ -338,13 +359,14 @@ class _HomeState extends State<Home> {
       bottomNavigationBar: NavigationBar(
         backgroundColor: c.panel,
         height: 68,
-        selectedIndex: const [_Place.clips, _Place.pinned, _Place.folders, _Place.settings].indexOf(_place).clamp(0, 3),
-        onDestinationSelected: (i) => _go(const [_Place.clips, _Place.pinned, _Place.folders, _Place.settings][i]),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.content_paste), label: 'Clips'),
-          NavigationDestination(icon: Icon(Icons.push_pin_outlined), label: 'Pinned'),
-          NavigationDestination(icon: Icon(Icons.folder_outlined), label: 'Folders'),
-          NavigationDestination(icon: Icon(Icons.tune), label: 'Settings'),
+        selectedIndex: places.indexOf(_place).clamp(0, places.length - 1),
+        onDestinationSelected: (i) => _go(places[i]),
+        destinations: [
+          const NavigationDestination(icon: Icon(Icons.content_paste), label: 'Clips'),
+          const NavigationDestination(icon: Icon(Icons.push_pin_outlined), label: 'Pinned'),
+          const NavigationDestination(icon: Icon(Icons.folder_outlined), label: 'Folders'),
+          if (m.on(Feature.files)) const NavigationDestination(icon: Icon(Icons.folder_copy_outlined), label: 'Files'),
+          const NavigationDestination(icon: Icon(Icons.tune), label: 'Settings'),
         ],
       ),
     );

@@ -10,6 +10,7 @@ add_executable(${BINARY_NAME} WIN32
   "bubble.cpp"
   "clip_native.cpp"
   "desktop_channel.cpp"
+  "drag.cpp"
   "flutter_window.cpp"
   "live.cpp"
   "main.cpp"
@@ -45,9 +46,9 @@ target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 target_link_libraries(${BINARY_NAME} PRIVATE
   copyleaf_ocr comdlg32 crypt32 gdi32 mfplat mfreadwrite mfuuid ole32 sapi shell32 windowscodecs winmm)
 
-# Text recognition uses C++/WinRT, which needs exceptions. The standard settings turn
+# Text recognition and video editing use C++/WinRT, which needs exceptions. The standard settings turn
 # them off, so it is a library of its own.
-add_library(copyleaf_ocr STATIC "ocr.cpp" "worker.cpp")
+add_library(copyleaf_ocr STATIC "ocr.cpp" "video.cpp" "worker.cpp")
 target_compile_features(copyleaf_ocr PRIVATE cxx_std_17)
 target_compile_options(copyleaf_ocr PRIVATE /EHsc /W3)
 target_compile_definitions(copyleaf_ocr PRIVATE NOMINMAX UNICODE _UNICODE)

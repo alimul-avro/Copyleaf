@@ -86,6 +86,10 @@ class Disk {
 
   /// How many results about folders are remembered.
   int cacheSize = 2000;
+
+  /// The folder sizes of what was analyzed last, so that its tree opens at once. By the whole path.
+  Map<String, ({int size, int files})> _tree = {};
+  Timer? _treeEnd;
   final _sizes = <String, ({int size, int files, int folders, DateTime at})>{};
 
   /// The same operations for this device and, behind a check of their paths, for other devices.
@@ -118,6 +122,8 @@ class Disk {
           return await _search(path, a, progress, s, gate);
         case 'analyze':
           return await _analyze(path, progress, s, gate);
+        case 'branch':
+          return await _branch(path, {...?(a['known'] as List?)?.cast<String>()}, s);
         case 'dupes':
           return await _duplicates(path, progress, s, gate);
         case 'hash':
@@ -343,7 +349,11 @@ class Disk {
 
   // Looking through folders
 
-  void _forget(String path) => _sizes.removeWhere((k, _) => p.equals(k, path) || p.isWithin(k, path) || p.isWithin(path, k));
+  void _forget(String path) {
+    bool touched(String k) => p.equals(k, path) || p.isWithin(k, path) || p.isWithin(path, k);
+    _sizes.removeWhere((k, _) => touched(k));
+    _tree.removeWhere((k, _) => touched(k));
+  }
 
   /// Everything below [path], with folders before what is in them. Links aren't followed.
   /// [skipped] counts folders that this device keeps closed.
@@ -452,15 +462,14 @@ class Disk {
   }
 
   Future<Object?> _analyze(String path, Progress? progress, Stop stop, Gate? gate) async {
-    final kinds = <String, List<int>>{}, parts = <String, int>{};
+    final kinds = <String, List<int>>{}, sums = <String, List<int>>{'': [0, 0]};
     final big = <FileEntry>[];
     var size = 0, files = 0, folders = 0, skipped = 0, smallest = 0;
     final say = _Pace(progress);
     await for (final v in walk(path, stop: stop, gate: gate, skipped: () => skipped++)) {
-      final cut = v.name.indexOf('/'), top = cut < 0 ? v.name : v.name.substring(0, cut);
       if (v.dir) {
         folders++;
-        if (cut < 0) parts[top] = parts[top] ?? 0;
+        sums[v.name] = [0, 0];
         continue;
       }
       files++;
@@ -468,7 +477,9 @@ class Disk {
       final k = kinds.putIfAbsent(v.kind.name, () => [0, 0]);
       k[0] += v.size;
       k[1]++;
-      if (cut >= 0) parts[top] = (parts[top] ?? 0) + v.size;
+      final cut = v.name.lastIndexOf('/'), own = sums[cut < 0 ? '' : v.name.substring(0, cut)]!;
+      own[0] += v.size;
+      own[1]++;
       if (v.size > smallest) {
         big.add(v);
         if (big.length >= 200) {
@@ -481,12 +492,45 @@ class Disk {
       say(() => {'size': size, 'files': files});
     }
     big.sort((a, b) => b.size - a.size);
-    final top = parts.entries.toList()..sort((a, b) => b.value - a.value);
+    // A folder comes after the one that it is in, so that this goes from the inside out.
+    for (final name in sums.keys.toList().reversed) {
+      if (name.isEmpty) continue;
+      final cut = name.lastIndexOf('/'), up = sums[cut < 0 ? '' : name.substring(0, cut)]!, own = sums[name]!;
+      up[0] += own[0];
+      up[1] += own[1];
+    }
+    _tree = {for (final MapEntry(:key, :value) in sums.entries) below(path, key): (size: value[0], files: value[1])};
+    _treeEnd?.cancel();
+    _treeEnd = Timer(const Duration(minutes: 20), () => _tree = {});
     return {
       'size': size, 'files': files, 'folders': folders, 'skipped': skipped, 'kinds': kinds, //
-      'parts': {for (final e in top.take(60)) e.key: e.value},
       'big': [for (final e in big.take(100)) e.toJson()],
     };
+  }
+
+  /// What is in a folder, with the size of each folder and the number of files in it. The
+  /// sizes of [known] folders aren't needed, so nobody waits for them.
+  Future<Object?> _branch(String path, Set<String> known, Stop stop) async {
+    final files = <String, int>{}, entries = <Map<String, Object?>>[];
+    for (final e in await list(path)) {
+      if (!e.dir || e.link) {
+        entries.add(e.toJson());
+        continue;
+      }
+      var own = _tree[below(path, e.name)];
+      if (own == null && known.contains(e.name)) own = (size: 0, files: 0);
+      if (own == null) {
+        try {
+          final r = await size(below(path, e.name), stop: stop);
+          own = (size: r['size']! as int, files: r['files']! as int);
+        } on FileSystemException {
+          own = (size: 0, files: 0); // This device keeps it closed.
+        }
+      }
+      entries.add(FileEntry(e.name, dir: true, size: own.size, modified: e.modified, hidden: e.hidden).toJson());
+      files[e.name] = own.files;
+    }
+    return {'entries': entries, 'files': files};
   }
 
   /// Files with the same contents. Compares sizes first, then both ends, and then everything.

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart' hide Clip, View;
 import 'app_model.dart';
 import 'platform/native.dart';
 import 'ui/actions.dart';
+import 'ui/files/drag.dart';
 import 'ui/home.dart';
 import 'ui/popups.dart';
 import 'ui/theme.dart';
@@ -104,6 +105,7 @@ class _CopyleafAppState extends State<CopyleafApp> {
   @override
   void initState() {
     super.initState();
+    DropZone.listen();
     _messages = widget.model.messages.stream.listen((s) => _snacks.currentState
       ?..clearSnackBars()
       ..showSnackBar(SnackBar(content: Text(s), duration: const Duration(seconds: 3))));

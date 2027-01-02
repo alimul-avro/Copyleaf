@@ -189,7 +189,7 @@ class FileServer {
     return null;
   }
 
-  static const _reading = {'list', 'stat', 'size', 'walk', 'search', 'analyze', 'dupes', 'hash', 'space', 'text'};
+  static const _reading = {'list', 'stat', 'size', 'walk', 'search', 'analyze', 'branch', 'dupes', 'hash', 'space', 'text'};
   static const _changing = {'mkdir', 'new', 'part', 'partHash', 'unpart', 'plan'};
 
   Future<void> _answer(FileWire w, String id, Map<String, Object?> m, Stop stop) async {

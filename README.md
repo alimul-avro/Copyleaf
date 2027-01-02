@@ -38,6 +38,14 @@ You copy a second thing and the first one is gone. Copyleaf keeps a history of w
 | **Screen recording** to MP4 video, without sound | Yes | |
 | **Copy text from anywhere on the screen,** offline | Yes | |
 | Copy text from a picture, offline | Yes | Yes, Latin letters |
+| **File manager** for all your devices: browse, copy, move, rename, delete, search | Yes | Yes* |
+| Shared folders, with the access that you choose for each device | Yes | Yes* |
+| **Storage tree:** what fills a drive, with the largest first | Yes | Yes* |
+| Find duplicates, keep folders in step, and a bin | Yes | Yes* |
+| Drag files to and from Windows Explorer | Yes | |
+| Cut the start and end off a recording | Yes | |
+| **Clean up** cache, screenshots and recordings at once | Yes | Yes* |
+| **A switch for every large feature,** and presets for speed and battery | Yes | Yes |
 | **Real-time sync** over your own network | Yes | Yes |
 | Encrypted cloud sync, if you want it | Yes | Yes |
 | Bubbles that show what was copied | Yes | |

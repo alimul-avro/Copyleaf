@@ -9,6 +9,7 @@ import '../app_model.dart';
 import '../core/store.dart';
 import 'common.dart';
 import 'theme.dart';
+import 'workspace.dart';
 
 Future<void> openEditor(BuildContext context, AppModel model, Clip clip) async {
   final Formats f;
@@ -18,8 +19,9 @@ Future<void> openEditor(BuildContext context, AppModel model, Clip clip) async {
     return model.say('$e');
   }
   if (!context.mounted || f['files'] != null) return;
-  await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => f['png'] != null ? ImageEditor(clip: clip, png: f['png']!) : TextEditor(clip: clip, formats: f)));
+  final picture = f['png'] != null, name = clip.title.isEmpty ? clip.preview : clip.title;
+  await openPage(context, id: ('clip', clip.id), title: picture ? 'Edit picture' : name, icon: picture ? Icons.image_outlined : Icons.notes,
+      page: (_) => picture ? ImageEditor(clip: clip, png: f['png']!) : TextEditor(clip: clip, formats: f));
 }
 
 /// Edits plain text, or the code of an HTML clip. Without a clip, it makes a new one.
@@ -156,8 +158,11 @@ class _Mark {
 
 /// Draws on a picture and crops it. All positions are in picture pixels.
 class ImageEditor extends StatefulWidget {
-  const ImageEditor({super.key, this.clip, required this.png});
+  const ImageEditor({super.key, this.clip, required this.png, this.onSave});
   final Clip? clip;
+
+  /// Takes the result when the picture is a file, not a clip.
+  final Future<void> Function(Uint8List png)? onSave;
   final Uint8List png;
   @override
   State<ImageEditor> createState() => _ImageEditorState();
@@ -229,7 +234,9 @@ class _ImageEditorState extends State<ImageEditor> {
     final model = AppScope.read(context), nav = Navigator.of(context), clip = widget.clip;
     await attempt(context, () async {
       final Formats f = {'png': await _render()};
-      if (copy || clip == null) {
+      if (!copy && widget.onSave != null) {
+        await widget.onSave!(f['png']!);
+      } else if (copy || clip == null) {
         await model.addResult(f);
       } else {
         await model.store.update(clip.id, f);

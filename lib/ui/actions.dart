@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart' hide Clip, View;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app_model.dart';
+import '../core/features.dart';
 import '../core/html_tools.dart';
 import '../core/image_actions.dart';
 import '../core/store.dart';
@@ -46,7 +47,7 @@ List<ClipAction> actionsFor(BuildContext context, AppModel model, Clip clip, For
       add('Suggested', 'Send an email', Icons.mail_outline,
           () => web(Uri.parse('mailto:${mails.map(Uri.encodeComponent).join(',')}')));
     }
-    if (!Native.isPhone) {
+    if (model.on(Feature.translation)) {
       if (!popup) add('Translate', 'Translate…', Icons.translate, () => showTranslate(context, text: text));
       add('Translate', 'Translate and copy', Icons.g_translate, () => model.translateAndCopy(text));
     }
@@ -108,10 +109,10 @@ List<ClipAction> actionsFor(BuildContext context, AppModel model, Clip clip, For
     if (!popup) {
       add('Picture', 'Draw and crop…', Icons.draw_outlined, () async => openEditor(context, model, clip));
     }
-    if (Native.isWindows || Native.isPhone) {
+    if ((Native.isWindows || Native.isPhone) && model.on(Feature.extract)) {
       add('Picture', 'Extract text', Icons.document_scanner_outlined, () => model.extractText(png));
     }
-    if (!popup && !Native.isPhone) add('Picture', 'Translate the picture…', Icons.translate, () => showTranslate(context, png: png));
+    if (!popup && model.on(Feature.translation)) add('Picture', 'Translate the picture…', Icons.translate, () => showTranslate(context, png: png));
     for (final a in imageActions) {
       add('Picture', a.name, Icons.auto_fix_high, () async => model.addResult({'png': await a.apply(png)}));
     }

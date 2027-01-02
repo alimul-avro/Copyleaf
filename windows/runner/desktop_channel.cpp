@@ -15,12 +15,14 @@
 #include "ocr.h"
 #include "resource.h"
 #include "updater.h"
+#include "video.h"
 #include "worker.h"
 
 namespace {
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kRecorded = WM_APP + 2;
 constexpr UINT kBubbleClick = WM_APP + 3;
+constexpr UINT kDragOut = WM_APP + 4;
 constexpr UINT kLivePress = WM_APP + 60;
 constexpr UINT_PTR kClipboardTimer = 101;
 constexpr UINT_PTR kUncloakTimer = 102;
@@ -220,6 +222,7 @@ DesktopChannel::DesktopChannel(HWND window, flutter::FlutterEngine* engine)
     Handle(call, std::move(result));
   });
   ::AddClipboardFormatListener(window_);
+  TakeDrops();
   // Remembers which window to paste into.
   hook_ = ::SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
                             nullptr, OnForeground, 0, 0,
@@ -231,6 +234,7 @@ DesktopChannel::DesktopChannel(HWND window, flutter::FlutterEngine* engine)
 }
 
 DesktopChannel::~DesktopChannel() {
+  drops_.Stop();
   controls_.Hide();
   recorder_.Finish();  // Completes the video file.
   channel_->SetMethodCallHandler(nullptr);
@@ -284,6 +288,34 @@ HWND DesktopChannel::PasteTarget() const {
 
 void DesktopChannel::Send(const char* method, Value value) {
   channel_->InvokeMethod(method, std::make_unique<Value>(std::move(value)));
+}
+
+void DesktopChannel::TakeDrops() {
+  drops_.Start(window_, [this](const drag::Event& e) {
+    using Kind = drag::Event::Kind;
+    Send("drag", Value(EncodableMap{
+                     {Value("kind"), Value(e.kind == Kind::kOver   ? "over"
+                                           : e.kind == Kind::kDrop ? "drop"
+                                                                   : "leave")},
+                     {Value("x"), Value(static_cast<int>(e.at.x))},
+                     {Value("y"), Value(static_cast<int>(e.at.y))},
+                     {Value("shift"), Value(e.shift)},
+                     {Value("paths"), Value(clip::Narrow(e.paths))},
+                 }));
+  });
+}
+
+void DesktopChannel::DragOut() {
+  const std::wstring paths = std::move(dragged_);
+  dragged_.clear();
+  if (paths.empty() || !(::GetAsyncKeyState(VK_LBUTTON) & 0x8000)) return;
+  // Flutter would wait for the button forever, because Windows takes the mouse now. Outside of
+  // the window, its own drag ends without a target.
+  HWND view = ::GetWindow(window_, GW_CHILD);
+  ::SendMessageW(view, WM_LBUTTONUP, 0, MAKELPARAM(-100, -100));
+  ::ReleaseCapture();
+  drag::Out(window_, paths);
+  Send("dragEnded");
 }
 
 std::optional<LRESULT> DesktopChannel::HandleMessage(UINT message,
@@ -348,6 +380,9 @@ std::optional<LRESULT> DesktopChannel::HandleMessage(UINT message,
       } else {
         Send("popupLost");
       }
+      return 0;
+    case kDragOut:
+      DragOut();
       return 0;
     case kRecorded:
       Recorded(wparam);
@@ -781,6 +816,10 @@ void DesktopChannel::Handle(const flutter::MethodCall<Value>& call,
     return result->Success(Value(EncodableMap{
         {Value("pictures"), Value(KnownFolder(FOLDERID_Pictures))},
         {Value("videos"), Value(KnownFolder(FOLDERID_Videos))},
+        {Value("desktop"), Value(KnownFolder(FOLDERID_Desktop))},
+        {Value("documents"), Value(KnownFolder(FOLDERID_Documents))},
+        {Value("downloads"), Value(KnownFolder(FOLDERID_Downloads))},
+        {Value("music"), Value(KnownFolder(FOLDERID_Music))},
     }));
   }
   if (name == "pickFolder") {
@@ -837,6 +876,43 @@ void DesktopChannel::Handle(const flutter::MethodCall<Value>& call,
         shared->Error("ocr", s);
       }
     });
+    return;
+  }
+  if (name == "acceptDrop" && flag) {
+    drops_.Accept(*flag);
+    return result->Success();
+  }
+  if (name == "dragOut" && text) {
+    // After this answer, because the drag keeps this thread until the button goes up.
+    dragged_ = clip::Widen(*text);
+    ::PostMessageW(window_, kDragOut, 0, 0);
+    return result->Success();
+  }
+  if (name == "folderUnderMouse") {
+    return result->Success(Value(clip::Narrow(drag::FolderUnderMouse())));
+  }
+  if (name == "videoLength" && text) {
+    std::shared_ptr<Result> shared = std::move(result);
+    video::Length(clip::Widen(*text), [shared](bool ok, int64_t n) {
+      ok ? shared->Success(Value(n)) : shared->Error("video", "This video can't be opened.");
+    });
+    return;
+  }
+  if (name == "videoFrame" && map) {
+    std::shared_ptr<Result> shared = std::move(result);
+    video::Frame(clip::Widen(Arg<std::string>(*map, "path", "")), Arg<int>(*map, "at", -1),
+                 Arg<int>(*map, "size", 320), [shared](bool ok, clip::Bytes image) {
+                   ok ? shared->Success(Value(std::move(image))) : shared->Success();
+                 });
+    return;
+  }
+  if (name == "cutVideo" && map) {
+    std::shared_ptr<Result> shared = std::move(result);
+    video::Cut(clip::Widen(Arg<std::string>(*map, "path", "")), Arg<int>(*map, "start", 0),
+               Arg<int>(*map, "end", 0), clip::Widen(Arg<std::string>(*map, "to", "")),
+               [shared](bool ok) {
+                 ok ? shared->Success() : shared->Error("video", "The video can't be saved.");
+               });
     return;
   }
   if (name == "speak" && text) {

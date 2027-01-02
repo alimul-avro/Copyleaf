@@ -353,7 +353,8 @@ void main() {
     expect((found.single as Map)['n'], 'b/Holiday Plan.pdf');
     final use = await pc.call('phone', 'analyze', {'path': '/open'}) as Map;
     expect((use['kinds'] as Map)['picture'], [600000, 3]);
-    expect(use['parts'], {'b': 401000, 'a': 200000});
+    final branch = await pc.call('phone', 'branch', {'path': '/open'}) as Map;
+    expect({for (final e in (branch['entries'] as List).cast<Map<Object?, Object?>>()) if (e['d'] == true) e['n']: e['s']}, {'b': 401000, 'a': 200000});
     final groups = (await pc.call('phone', 'dupes', {'path': '/open'}) as Map)['groups'] as List;
     expect([for (final f in (groups.single as Map)['files'] as List) (f as Map)['n']]..sort(), ['a/one.jpg', 'b/copy of one.jpg']);
 

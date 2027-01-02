@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Clip, View;
 
 import '../app_model.dart';
+import '../core/features.dart';
 import '../core/store.dart';
 import '../core/text_actions.dart';
 import '../platform/native.dart';
@@ -278,17 +279,24 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
       OverlayUse.text => ('text', ' with text'),
       OverlayUse.translate => ('translate', ' to translate'),
     };
+    final m = AppScope.of(context);
+    bool can(String then) => switch (then) {
+          'text' => m.on(Feature.extract),
+          'translate' => m.on(Feature.translation),
+          'record' => m.on(Feature.recording),
+          _ => true,
+        };
     final oneUse = use == OverlayUse.text || use == OverlayUse.translate;
     final marked = r != null && r.width > 3 && r.height > 3;
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): AppScope.read(context).closePopup,
         const SingleActivator(LogicalKeyboardKey.enter): () => _finish(marked ? r : null, first),
-        const SingleActivator(LogicalKeyboardKey.keyR): () => _finish(marked ? r : null, 'record'),
+        const SingleActivator(LogicalKeyboardKey.keyR): () => can('record') ? _finish(marked ? r : null, 'record') : null,
         const SingleActivator(LogicalKeyboardKey.keyS): () => _finish(marked ? r : null, 'file'),
         const SingleActivator(LogicalKeyboardKey.keyE): () => _finish(marked ? r : null, 'edit'),
-        const SingleActivator(LogicalKeyboardKey.keyT): () => _finish(marked ? r : null, 'text'),
-        const SingleActivator(LogicalKeyboardKey.keyL): () => _finish(marked ? r : null, 'translate'),
+        const SingleActivator(LogicalKeyboardKey.keyT): () => can('text') ? _finish(marked ? r : null, 'text') : null,
+        const SingleActivator(LogicalKeyboardKey.keyL): () => can('translate') ? _finish(marked ? r : null, 'translate') : null,
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _nudge(-1, 0),
         const SingleActivator(LogicalKeyboardKey.arrowRight): () => _nudge(1, 0),
         const SingleActivator(LogicalKeyboardKey.arrowUp): () => _nudge(0, -1),
@@ -344,7 +352,8 @@ class _CaptureOverlayState extends State<CaptureOverlay> {
                               ('Translate (L)', Icons.translate, 'translate'),
                               ('Record (R)', Icons.fiber_manual_record, 'record'),
                             ])
-                        TextButton.icon(
+                        if (can(then))
+                          TextButton.icon(
                             onPressed: () => _finish(r, then),
                             style: TextButton.styleFrom(foregroundColor: c.accent),
                             icon: Icon(icon, size: 17),

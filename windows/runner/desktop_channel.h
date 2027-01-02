@@ -13,6 +13,7 @@
 
 #include "bubble.h"
 #include "clip_native.h"
+#include "drag.h"
 #include "live.h"
 #include "recorder.h"
 
@@ -52,6 +53,8 @@ class DesktopChannel {
   HWND StepAside();
   bool Record(const flutter::EncodableMap& what);
   void Recorded(WPARAM outcome);
+  void TakeDrops();
+  void DragOut();
   void ShowLive(const flutter::EncodableMap& what);
 
   static void CALLBACK OnForeground(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG,
@@ -87,6 +90,8 @@ class DesktopChannel {
   std::shared_ptr<clip::Pixels> shot_;  // What the overlay shows.
   Bubble bubble_;
   Live live_;
+  drag::Target drops_;
+  std::wstring dragged_;  // The files that leave the window.
   std::wstring notified_;  // The file that the last bubble was about.
   bool dark_ = false;
 };

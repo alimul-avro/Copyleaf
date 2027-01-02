@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
@@ -38,6 +39,12 @@ class Native {
   /// Something that another app sent to Copyleaf.
   static Future<void> Function(Map<Object?, Object?> message)? onReceived;
 
+  /// Files from another program are over the window, or were dropped on it.
+  static Future<void> Function(Map<Object?, Object?> event)? onDrag;
+
+  /// Counts the times that files were dragged out of the window.
+  static final dragEnded = ValueNotifier(0);
+
   static void listen() => _channel.setMethodCallHandler((call) async {
         switch (call.method) {
           case 'clipboardChanged':
@@ -57,6 +64,10 @@ class Native {
           case 'live':
             final [button as int, item as int] = call.arguments as List<Object?>;
             onLive?.call(button, item);
+          case 'drag':
+            await onDrag?.call(call.arguments as Map<Object?, Object?>);
+          case 'dragEnded':
+            dragEnded.value++;
           case 'recorded':
             onRecorded?.call(call.arguments as Map<Object?, Object?>);
           case 'received':
@@ -141,7 +152,39 @@ class Native {
   static Future<void> allowUpdates() => _call('allowUpdates');
   static Future<bool> unmetered() async => !isPhone || (await _call<bool>('unmetered') ?? false);
 
+  // Files, Android only. Windows answers these in Dart, see windows_info.dart.
+  static Future<bool> filesAllowed() async => !isPhone || (await _call<bool>('filesAllowed') ?? false);
+  static Future<void> askFiles() => _call('askFiles');
+  static Future<List<({String path, String name})>> volumes() async => !isPhone || !supported
+      ? []
+      : [for (final v in await _channel.invokeListMethod<Map<Object?, Object?>>('volumes') ?? const <Map<Object?, Object?>>[]) (path: v['path']! as String, name: v['name']! as String)];
+  static Future<List<Object?>?> space(String path) async => isPhone ? _call<List<Object?>>('space', path) : null;
+  static Future<Uint8List?> videoThumb(String path, int size) async => isPhone
+      ? _call<Uint8List>('videoThumb', {'path': path, 'size': size})
+      : isWindows
+          ? _call<Uint8List>('videoFrame', {'path': path, 'size': size, 'at': -1})
+          : null;
+  static Future<void> scan(List<String> paths) async => isPhone ? _call('scan', paths) : null;
+  static Future<Map<Object?, Object?>?> condition() async => isPhone ? _call<Map<Object?, Object?>>('condition') : null;
+
+  /// Keeps the phone awake while files travel.
+  static Future<void> hold(bool on) async => isPhone ? _call('hold', on) : null;
+
   // Windows only.
+
+  /// Whether the place under the mouse takes the files that another program drags.
+  static Future<void> acceptDrop(bool yes) => _call('acceptDrop', yes);
+
+  /// Gives files to other programs, while the mouse button is down.
+  static Future<void> dragOut(List<String> paths) => _call('dragOut', paths.join('\n'));
+
+  /// The folder that Windows Explorer or the desktop shows there.
+  static Future<String?> folderUnderMouse() => _call<String>('folderUnderMouse');
+
+  /// In milliseconds.
+  static Future<int> videoLength(String path) async => await _call<int>('videoLength', path) ?? 0;
+  static Future<Uint8List?> videoFrame(String path, int at, int size) => _call<Uint8List>('videoFrame', {'path': path, 'at': at, 'size': size});
+  static Future<void> cutVideo(String path, int start, int end, String to) => _call('cutVideo', {'path': path, 'start': start, 'end': end, 'to': to});
   static Future<bool> paste() async => await _call<bool>('paste') ?? false;
   /// Copies what is selected in the program in front. False when nothing is.
   static Future<bool> copySelection() async => isWindows && (await _call<bool>('copySelection') ?? false);
