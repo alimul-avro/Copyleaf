@@ -139,7 +139,9 @@ class FilesHub extends ChangeNotifier {
   List<({String path, String name})> _open = [];
   List<({String path, String name})> get openDrives => _open;
 
-  Future<List<({String path, String name})>> drives() async => Native.isPhone
+  Future<List<({String path, String name})>> drives() async => sampleDrives != null
+      ? [for (final r in sampleDrives!) if (!r.usual) (path: r.path, name: r.name)]
+      : Native.isPhone
       ? [for (final v in await Native.volumes()) (path: v.path, name: v.name.isEmpty ? 'Phone storage' : v.name)]
       : Platform.isWindows
           ? [for (final d in WindowsInfo.drives()) (path: d.path, name: d.name.isEmpty ? 'Drive ${_letter(d.path)}' : '${d.name} (${_letter(d.path)})')]
@@ -407,6 +409,9 @@ class FilesHub extends ChangeNotifier {
   LanDevice? device(String? id) => id == null ? null : devices.where((d) => (d.peerId ?? d.id) == id).firstOrNull;
   String deviceName(String? id) => id == null ? (Native.isPhone ? 'This phone' : 'This PC') : device(id)?.label ?? 'Device';
 
+  /// The drives on the pictures for the README, in place of those of the computer that makes them.
+  static List<Root>? sampleDrives;
+
   final _shared = <String, Root>{};
   List<({String path, String name})> _drives = [];
 
@@ -427,6 +432,7 @@ class FilesHub extends ChangeNotifier {
         : Platform.isWindows
             ? WindowsInfo.drives()
             : [(path: '/', name: 'Files')];
+    if (sampleDrives case final r?) return r;
     final usual = <Root>[];
     if (phone) {
       for (final (name, folder) in const [

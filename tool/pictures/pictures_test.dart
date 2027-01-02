@@ -6,11 +6,16 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:copyleaf/app_model.dart';
+import 'package:copyleaf/core/features.dart';
 import 'package:copyleaf/core/store.dart';
 import 'package:copyleaf/core/vault_crypto.dart';
+import 'package:copyleaf/files/hub.dart';
+import 'package:copyleaf/files/pane.dart';
 import 'package:copyleaf/main.dart';
 import 'package:copyleaf/platform/native.dart';
 import 'package:copyleaf/sync/lan_sync.dart';
+import 'package:copyleaf/ui/files/browser.dart';
+import 'package:copyleaf/ui/files/storage.dart';
 import 'package:copyleaf/ui/timeline.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -130,7 +135,66 @@ Future<void> tap(WidgetTester t, Finder f) async {
   await settle(t);
 }
 
+/// Waits for the file engine, which works in real time.
+Future<void> until(WidgetTester t, bool Function() done) async {
+  for (var i = 0; i < 100 && !done(); i++) {
+    await settle(t, 1);
+  }
+  expect(done(), isTrue);
+}
+
+/// Sample files in a folder with a short path, because the pictures show it.
+final garden = Directory(r'C:\Garden');
+void plant() {
+  if (garden.existsSync()) throw StateError('${garden.path} exists already');
+  void file(String path, int size, int minutes) {
+    final f = File('${garden.path}/$path')..parent.createSync(recursive: true);
+    if (path.endsWith('.png')) {
+      f.writeAsBytesSync(path.contains('desk') ? desk : poster);
+    } else {
+      f.openSync(mode: FileMode.write)
+        ..truncateSync(size)
+        ..closeSync();
+    }
+    f.setLastModifiedSync(DateTime(2026, 12, 30, 9, 15).add(Duration(minutes: minutes)));
+  }
+
+  const mb = 1 << 20;
+  file('Videos/Planting day.mp4', 212 * mb, 10);
+  file('Videos/Pruning roses.mp4', 96 * mb, 200);
+  file('Photos/Spring/North gate.png', 0, 30);
+  file('Photos/Spring/Tulips.jpg', 6 * mb, 31);
+  file('Photos/Spring/Greenhouse.jpg', 5 * mb, 32);
+  file('Photos/Summer/Tomatoes.jpg', 7 * mb, 900);
+  file('Photos/Summer/Sunflowers.jpg', 31 * mb, 901);
+  file('Plans/Workshop plan.pdf', 3 * mb, 1200);
+  file('Plans/Beds and paths.pdf', 9 * mb, 1201);
+  file('Music/Morning birds.mp3', 14 * mb, 1300);
+  file('Poster.png', 0, 1400);
+  file('Seed list.xlsx', 42 * 1024, 1500);
+  file('Shopping.txt', 900, 1600);
+  for (final (i, s) in ['10.05.09', '11.20.41', '14.02.33'].indexed) {
+    file('Captures/Screenshot 2026-12-31 $s${i == 1 ? ' desk' : ''}.png', 0, 1700 + i);
+  }
+  file('Captures/Recording 2026-12-31 15.10.00.mp4', 18 * mb, 1800);
+  file('Captures/Recording 2026-12-31 16.45.12.mp4', 7 * mb, 1900);
+}
+
+List<Root> sampleDrives(bool phone) => phone
+    ? [Root('Downloads', '${garden.path}/Plans', usual: true), Root('Camera', '${garden.path}/Photos', usual: true), Root('Phone storage', garden.path, free: 61 << 30, total: 128 << 30)]
+    : [Root('Documents', r'C:\Garden\Plans', usual: true), Root('Pictures', r'C:\Garden\Photos', usual: true), Root('Drive C:', r'C:\', free: 142 << 30, total: 476 << 30), Root('Archive (E:)', r'E:\', free: 610 << 30, total: 931 << 30)];
+
+/// A connected device with the name [name].
+Future<LanSync> connect(WidgetTester t, AppModel m, String name, {bool phone = true}) async => (await t.runAsync(() async {
+      final code = await m.lan.pairingCode();
+      final s = await Store.open(':memory:', randomBytes(32), deviceName: name, isPhone: phone);
+      final lan = LanSync(s, (_) async {}, localOnly: true);
+      await lan.join(code);
+      return lan;
+    }))!;
+
 void main() {
+  tearDown(() => FilesHub.sampleDrives = null);
   setUpAll(() async {
     for (final (name, file) in [
       ('Instrument Sans', 'assets/fonts/InstrumentSans.ttf'),
@@ -185,12 +249,12 @@ void main() {
 
   testWidgets('Editors', (t) async {
     await start(t);
-    await tap(t, find.byIcon(Icons.edit_outlined));
+    await tap(t, find.byIcon(Icons.edit_outlined).last);
     await shoot(t, 'text-editor');
     await tap(t, find.byType(BackButton));
     await tap(t, find.textContaining('Image').first);
     await shoot(t, 'picture-clip');
-    await tap(t, find.byIcon(Icons.edit_outlined));
+    await tap(t, find.byIcon(Icons.edit_outlined).last);
     await settle(t);
     await tap(t, find.byTooltip('Arrow'));
     await t.dragFrom(const Offset(380, 560), const Offset(-80, -120));
@@ -237,7 +301,7 @@ void main() {
     await Scrollable.ensureVisible(t.element(find.text('Screenshots and recordings')), alignment: 0.03);
     await settle(t);
     await shoot(t, 'presets');
-    m.updateVersion = '0.3.0';
+    m.updateVersion = '0.4.1';
     m.updateStep = UpdateStep.ready;
     changed(m);
     await t.scrollUntilVisible(find.text('Update automatically'), 200, scrollable: find.byType(Scrollable).last);
@@ -305,5 +369,108 @@ void main() {
     await tap(t, find.text('Settings'));
     await t.scrollUntilVisible(find.text('Quick tile'), 200, scrollable: find.byType(Scrollable).last);
     await shoot(t, 'phone-settings');
+  });
+
+  testWidgets('Files on the PC', (t) async {
+    plant();
+    addTearDown(() => garden.deleteSync(recursive: true));
+    FilesHub.sampleDrives = sampleDrives(false);
+    final m = await start(t);
+    final lan = await connect(t, m, 'Pixel');
+    await tap(t, find.text('Files'));
+    await until(t, () => find.byType(Browser).evaluate().isNotEmpty);
+    Pane pane(int i) => t.widget<Browser>(find.byType(Browser).at(i)).pane;
+    unawaited(pane(0).go((device: null, path: garden.path)));
+    await until(t, () => pane(0).entries.length == 8 && pane(0).sizes.values.nonNulls.length == 5);
+    await shoot(t, 'files');
+    await tap(t, find.byTooltip('Two lists side by side'));
+    unawaited(pane(1).go((device: null, path: '${garden.path}\\Photos\\Spring')));
+    await until(t, () => pane(1).entries.length == 3);
+    await shoot(t, 'files-two');
+    await tap(t, find.byTooltip('One list').first);
+    m.tabs = false;
+    await settle(t);
+    await tap(t, find.text('Storage'));
+    final view = t.state<StorageViewState>(find.byType(StorageView));
+    unawaited(view.start((device: null, path: garden.path)));
+    await until(t, () => find.text('Videos').evaluate().isNotEmpty);
+    await tap(t, find.byTooltip('Open').at(1));
+    await until(t, () => find.text('Summer').evaluate().isNotEmpty);
+    await shoot(t, 'storage');
+    await tap(t, find.text('Sharing'));
+    await tap(t, find.byType(Switch));
+    await shoot(t, 'share-ask');
+    await tap(t, find.text('Share all drives'));
+    await until(t, () => m.on(Feature.sharing));
+    await shoot(t, 'sharing');
+    await t.runAsync(() => m.turn(Feature.files, false));
+    lan.close();
+    m.lan.close();
+    await settle(t);
+  });
+
+  testWidgets('Captures and clean-up', (t) async {
+    plant();
+    addTearDown(() => garden.deleteSync(recursive: true));
+    final m = await start(t);
+    m
+      ..set('shotFolder', r'C:\Garden\Captures')
+      ..set('recordingFolder', r'C:\Garden\Captures');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'), (_) async => Directory.systemTemp.createTempSync('none').path);
+    m.tabs = false;
+    await tap(t, find.text('Capture'));
+    await tap(t, find.text('See all captures'));
+    await until(t, () => find.textContaining('18.0 MB').evaluate().isNotEmpty);
+    await settle(t, 20);
+    await shoot(t, 'captures');
+    await tap(t, find.byType(BackButton));
+    await tap(t, find.text('Settings'));
+    await shoot(t, 'features');
+    Finder row(String name) => find.ancestor(of: find.text(name), matching: find.byWidgetPredicate((w) => '${w.runtimeType}' == '_Row'));
+    Future<void> to(String name) async {
+      await t.scrollUntilVisible(find.text(name), 200, scrollable: find.byType(Scrollable).last);
+      await Scrollable.ensureVisible(t.element(find.text(name)), alignment: 0.15);
+      await settle(t);
+    }
+
+    await to('Speed and battery');
+    await shoot(t, 'speed');
+    await to('Shortcuts inside Copyleaf');
+    await tap(t, find.descendant(of: row('Shortcuts inside Copyleaf'), matching: find.text('Change')));
+    await shoot(t, 'keys');
+    await tap(t, find.byType(BackButton));
+    await to('Clean up');
+    await tap(t, find.descendant(of: row('Clean up'), matching: find.text('Open')));
+    await until(t, () => find.textContaining('Delete everything').evaluate().isNotEmpty);
+    await tap(t, find.byType(Checkbox).first);
+    await shoot(t, 'cleanup');
+    await t.runAsync(() => m.turn(Feature.files, false));
+    await settle(t);
+  });
+
+  testWidgets('Files on the phone', (t) async {
+    plant();
+    addTearDown(() => garden.deleteSync(recursive: true));
+    FilesHub.sampleDrives = sampleDrives(true);
+    final m = await start(t, phone: true, answers: {
+      'filesAllowed': true,
+      'volumes': [{'path': garden.path, 'name': 'Phone storage'}],
+    });
+    await tap(t, find.text('Files'));
+    await until(t, () => find.text('Phone storage').evaluate().isNotEmpty);
+    await shoot(t, 'phone-places');
+    await tap(t, find.text('Phone storage'));
+    await until(t, () => find.text('Videos').evaluate().isNotEmpty);
+    await settle(t, 10);
+    await shoot(t, 'phone-files');
+    await t.runAsync(() => m.turn(Feature.files, false));
+    await settle(t);
+  });
+
+  testWidgets('Rename a device', (t) async {
+    await start(t);
+    await tap(t, find.byTooltip('Rename this device').first);
+    await shoot(t, 'rename');
   });
 }

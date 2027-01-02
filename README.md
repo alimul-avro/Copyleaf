@@ -1,22 +1,23 @@
 <p align="center"><img src="assets/icon.svg" width="88" alt="Copyleaf logo"></p>
 <h1 align="center">Copyleaf</h1>
-<p align="center"><b>Everything you copy, ready to paste again.</b><br>A free, open source clipboard manager for Windows and Android.</p>
+<p align="center"><b>Everything you copy, ready to paste again.</b><br>A free, open source clipboard and file manager for your Windows PCs and Android phones.</p>
 <p align="center"><a href="https://github.com/alimul-avro/Copyleaf/releases/latest"><b>Download for Windows or Android</b></a> · <a href="https://alimul-avro.github.io/projects/copyleaf/">Take the guided tour</a></p>
 
 ![Copyleaf on Windows, and on an Android phone in dark mode](docs/images/overview.webp)
 
-You copy a second thing and the first one is gone. Copyleaf keeps a history of what you copy, finds any clip as you type, and keeps your PCs and phones in step over your own Wi-Fi, encrypted and without a cloud. It needs no account, shows no ads and collects no statistics.
+You copy a second thing and the first one is gone. Copyleaf keeps a history of what you copy, finds any clip as you type, and keeps your PCs and phones in step over your own Wi-Fi, encrypted and without a cloud. It can also open, copy and tidy up the files on all of them. It needs no account, shows no ads and collects no statistics.
 
 ## Who it's for
 
 - **Writers and students:** keep quotes, notes and sources, put them in a list, and paste them in order.
 - **Developers:** keep snippets, paste as plain text, encode and decode Base64 and links, and sort lines.
 - **Support and office work:** keep saved replies in folders and paste them from the menu.
-- **Anyone with more than one device:** copy on one PC and paste on the other, or on your phone.
+- **Anyone with more than one device:** copy on one PC and paste on the other, or on your phone, and move files between them.
+- **Anyone with a full drive:** see which folders fill it, find duplicates, and delete what you don't need.
 
 ## Contents
 
-[Everything it does](#everything-it-does) · [Find and paste](#find-and-paste) · [Change and edit](#change-and-edit) · [Capture the screen](#capture-the-screen) · [Your devices together](#your-devices-together) · [On Android](#on-android) · [Make it yours](#make-it-yours) · [Install](#install)
+[Everything it does](#everything-it-does) · [Find and paste](#find-and-paste) · [Change and edit](#change-and-edit) · [Capture the screen](#capture-the-screen) · [Your files](#your-files) Â· [Your devices together](#your-devices-together) · [On Android](#on-android) · [Make it yours](#make-it-yours) · [Install](#install)
 
 ## Everything it does
 
@@ -24,7 +25,8 @@ You copy a second thing and the first one is gone. Copyleaf keeps a history of w
 |---|:---:|:---:|
 | **History** of text, formatted text and pictures | Automatic | One tap to save |
 | Files and folders | Yes | |
-| Search as you type, by device | Yes | Yes |
+| Search as you type, and clips grouped by device | Yes | Yes |
+| Your own name for each device | Yes | Yes |
 | Folders, ordered lists and pinned clips | Yes | Yes |
 | Password for a folder | Yes | Yes |
 | **Paste menu** over other apps | Yes | |
@@ -34,12 +36,12 @@ You copy a second thing and the first one is gone. Copyleaf keeps a history of w
 | Translate in the browser, search the web, read aloud | Yes | Yes |
 | Text editor and picture editor | Yes | Yes |
 | **Save as** a file | Every clip | Text and pictures |
-| **Screenshots** of an area, the active window or the full screen | Yes | Can be saved for you* |
+| **Screenshots** of an area, the active window or the full screen | Yes | Can be saved for youâ€  |
 | **Screen recording** to MP4 video, without sound | Yes | |
 | **Copy text from anywhere on the screen,** offline | Yes | |
 | Copy text from a picture, offline | Yes | Yes, Latin letters |
 | **File manager** for all your devices: browse, copy, move, rename, delete, search | Yes | Yes* |
-| Shared folders, with the access that you choose for each device | Yes | Yes* |
+| **Share this PC or phone:** all drives, or only what you choose, with the access of each device | Yes | Yes* |
 | **Storage tree:** what fills a drive, with the largest first | Yes | Yes* |
 | Find duplicates, keep folders in step, and a bin | Yes | Yes* |
 | Drag files to and from Windows Explorer | Yes | |
@@ -50,17 +52,21 @@ You copy a second thing and the first one is gone. Copyleaf keeps a history of w
 | Encrypted cloud sync, if you want it | Yes | Yes |
 | Bubbles that show what was copied | Yes | |
 | Copy sounds, or your own | Yes | Yes |
+| Every shortcut can be changed | Yes | |
+| Tabs, or everything on one page | Yes | |
 | Light and dark themes | Yes | Yes |
 | A tip beside every setting | Yes | Yes |
-| **Updates by itself** | Yes | Yes*, after you allow it once |
+| **Updates by itself** | Yes | Yesâ€ , after you allow it once |
 
-\* Not yet tested on a real phone.
+\* New on Android in version 0.4.0. Android asks once for access to all files.
+
+â€  Not yet tested on a real phone.
 
 ## Find and paste
 
 ### Everything you copied, in one place
 
-Text, formatted text, pictures and files, newest first, with the device that each one came from. Pin what you need often. Copyleaf keeps up to the number of clips you choose.
+Text, formatted text, pictures and files, newest first, grouped under the device that each one came from. Pin what you need often. Copyleaf keeps up to the number of clips you choose.
 
 ![The clip history in the dark theme, with text, a picture, a link and a file](docs/images/dark.webp)
 
@@ -120,9 +126,15 @@ Capture an area, the active window with **Alt + S**, or the full screen. Copy it
 
 ### Screen recorder
 
-Record an area, a window or the full screen to an MP4 video. Pause, go on and stop from a small bar that isn't in the video. Recordings have no sound yet.
+Record an area, a window or the full screen to an MP4 video. Pause, go on and stop from a small bar that isn't in the video. Afterwards, cut off the start and the end. Recordings have no sound yet.
 
 ![An area marked for recording, and the recorder bar with Pause and Stop](docs/images/record.webp)
+
+### All your captures, and a clean-up
+
+Look at every saved screenshot and recording in one place. **Clean up** shows how much space the cache, screenshots, recordings and the bin use. Delete all of it at once, or only what you select.
+
+![The saved screenshots and recordings, and the clean-up page](docs/images/captures.webp)
 
 ### Copy text that you can't select
 
@@ -144,6 +156,34 @@ You can also open any text or picture clip and choose **Translate**. The phone a
 
 It is free, needs no account, and has no limits. Copyleaf downloads a language the first time you use it, about 15 to 35 MB, and then translates on your device without the internet. Translations by a computer can contain mistakes, so check the ones that matter.
 
+## Your files
+
+*New in version 0.4.0.* On Android, Copyleaf first asks for access to all files.
+
+### One file manager for all your devices
+
+Open the files of this device and of your connected ones. Copy, move, rename, delete and search, with one list or two side by side. Large copies can be paused, go on after a lost connection, and are compared with the original. On Windows, drag files to and from Explorer.
+
+![Two lists of files on a PC, and the files on a phone](docs/images/files.webp)
+
+### Share this PC or this phone
+
+Sharing is off until you turn it on. Then share all drives, or only the drives and folders you choose. Only devices that you connected can open them. They can look and copy until you allow more, and you can close the door for any of them.
+
+![The sharing page, and the question before all drives are shared](docs/images/sharing.webp)
+
+### See what fills your storage
+
+The tree shows the largest folders and files first, and which kinds of files take the most space. Rename or delete right there, on this device or on a connected one that allows it.
+
+![The storage tree with the largest folders first](docs/images/storage.webp)
+
+### And more
+
+- **Duplicates:** find equal files and keep one of them.
+- **Folders in step:** keep a folder and its copy on another device the same.
+- **Bin:** put deleted files back. You choose how long they stay there.
+
 ## Your devices together
 
 ### Real-time sync over your own Wi-Fi
@@ -157,6 +197,12 @@ Copy on one device and paste on another. Any number of PCs and phones stay conne
 Devices on the same network find each other. Allow it on both if they show the same number. If a device doesn't appear, scan a QR code instead.
 
 ![The question with a six-digit number, and the QR code](docs/images/connect.webp)
+
+### A name for every device
+
+With several devices, the clips stand in groups under the name of each one. Use the pencil to rename a device. Its old and new clips stay together.
+
+![Clips grouped by device, and the question for a new name](docs/images/devices.webp)
 
 ## On Android
 
@@ -175,6 +221,18 @@ Take the text out of a picture, and see your PC as soon as it is nearby. In **Se
 Choose your shortcuts, your folders, and what happens to a screenshot. After that, Copyleaf doesn't ask. Every setting has a tip that explains it in plain words.
 
 ![The settings with an open tip, the folders and the shortcuts](docs/images/settings.webp)
+
+### Every shortcut is yours
+
+Change the keys for anything, such as the paste menu, screenshots, search and the file manager. Copyleaf tells you when two things would use the same keys. Only the arrow keys and Esc stay as they are.
+
+![The list of shortcuts inside Copyleaf](docs/images/shortcuts.webp)
+
+### Turn off what you don't need
+
+Every large feature has its own switch. What is off doesn't run and shows no buttons. **Speed and battery** has presets from the lightest to the fastest, or adapts by itself.
+
+![The switches for the features, and the settings for speed and storage](docs/images/switches.webp)
 
 ### Bubbles and sounds
 
@@ -212,6 +270,8 @@ Network sync needs no setup beyond [Connect once](#connect-once). You can also s
 - Screen recordings have no sound yet, and there is no rich text editor.
 
 ## Privacy
+
+Files travel straight between your own devices, encrypted. No file, file name or folder is sent to anyone else. Nothing is shared until you turn sharing on.
 
 Clips are encrypted on the device, and the key is protected by Windows (DPAPI) or by the Android Keystore. Copyleaf has no server and sends no statistics. Text and pictures that you translate stay on your device. A language is downloaded from Mozilla's public storage the first time you use it. Once a day it asks GitHub for a new version, which you can turn off in Settings. It installs only versions signed by this project. Translate in the browser and web search open your browser, and only when you choose them.
 
