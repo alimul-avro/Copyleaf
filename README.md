@@ -7,16 +7,16 @@
 
 <p align="center">
   <a href="https://github.com/alimul-avro/Copyleaf/releases/latest"><img src="https://img.shields.io/github/v/release/alimul-avro/Copyleaf?style=flat-square&label=version&color=12806d" alt="Latest version"></a>
-  <img src="https://img.shields.io/badge/Windows-0b2a25?style=flat-square" alt="Windows">
-  <img src="https://img.shields.io/badge/Android-0b2a25?style=flat-square" alt="Android">
-  <img src="https://img.shields.io/badge/Flutter-0b2a25?style=flat-square" alt="Flutter">
-  <img src="https://img.shields.io/badge/Open%20source-0b2a25?style=flat-square" alt="Open source">
+  <img src="https://img.shields.io/badge/Windows-57606a?style=flat-square" alt="Windows">
+  <img src="https://img.shields.io/badge/Android-57606a?style=flat-square" alt="Android">
+  <img src="https://img.shields.io/badge/Flutter-57606a?style=flat-square" alt="Flutter">
+  <img src="https://img.shields.io/badge/Open%20source-57606a?style=flat-square" alt="Open source">
 </p>
 
 <p align="center">
   <a href="https://alimul-avro.github.io/projects/copyleaf/"><img src="https://img.shields.io/badge/Take%20the%20tour-12806d?style=for-the-badge" alt="Take the tour"></a>
-  <a href="https://github.com/alimul-avro/Copyleaf/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Windows-0b2a25?style=for-the-badge&logo=windows11&logoColor=white" alt="Download for Windows"></a>
-  <a href="https://github.com/alimul-avro/Copyleaf/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-0b2a25?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android"></a>
+  <a href="https://github.com/alimul-avro/Copyleaf/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Windows-12806d?style=for-the-badge" alt="Download for Windows"></a>
+  <a href="https://github.com/alimul-avro/Copyleaf/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-12806d?style=for-the-badge" alt="Download for Android"></a>
 </p>
 
 <p align="center"><sub><b>0</b> cloud needed &nbsp;·&nbsp; <b>2</b> platforms &nbsp;·&nbsp; <b>0</b> accounts needed &nbsp;·&nbsp; <b>MIT</b> license</sub></p>
